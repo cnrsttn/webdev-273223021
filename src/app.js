@@ -68,6 +68,21 @@ function createApp() {
     }
   });
 
+  app.get('/api/auth/google-config', (req, res) => {
+    res.json({ clientId: process.env.GOOGLE_CLIENT_ID || '' });
+  });
+
+  app.post('/api/auth/google', async (req, res) => {
+    try {
+      const { credential } = req.body;
+      const result = await services.authenticateWithGoogle(credential, req.app.locals.googleClient);
+      res.setHeader('Set-Cookie', `sessionId=${result.token}; Path=/; HttpOnly`);
+      res.json({ success: true, user: result.user });
+    } catch (err) {
+      res.status(401).json({ error: err.message });
+    }
+  });
+
   app.get('/api/me', async (req, res) => {
     const user = await getSessionUser(req);
     if (!user) {

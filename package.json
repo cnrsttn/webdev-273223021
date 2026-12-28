@@ -11,9 +11,9 @@
   },
   "dependencies": {
     "express": "^4.19.2",
+    "google-auth-library": "^11.4.1",
     "sqlite3": "^5.1.7"
   },
-  "devDependencies": {},
   "repository": {
     "type": "git",
     "url": "git+https://github.com/cnrsttn/webdev-273223021.git"

@@ -4,6 +4,8 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('crypto');
+const sqlite3 = require('sqlite3').verbose();
+const { OAuth2Client } = require('google-auth-library');
 const { createApp } = require('../src/app');
 const dbAccess = require('../src/db');
 const services = require('../src/services');
@@ -1185,5 +1187,241 @@ test('Study Groups Application Tests', async (t) => {
     assert.strictEqual(joinRevokedResult.result.isError, true);
     const membershipsAfterRevoked = await dbAccess.getMembershipsByGroup(targetGroup.id);
     assert.strictEqual(membershipsAfterRevoked.length, membershipsBeforeUnauthorized.length + 1);
+  });
+
+  await t.test('AC-3: A student signs in with Google successfully (new user)', async () => {
+    app.locals.googleClient = {
+      verifyIdToken: async () => ({
+        getPayload: () => ({
+          sub: 'google_sub_100',
+          email: 'googleNEW@example.com',
+          email_verified: true,
+          name: 'Google New User'
+        })
+      })
+    };
+
+    const res = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credential: 'fake-google-token' })
+    });
+    assert.strictEqual(res.status, 200);
+    const data = await res.json();
+    assert.strictEqual(data.success, true);
+    assert.strictEqual(data.user.email, 'googleNEW@example.com');
+    assert.ok(res.headers.get('set-cookie').includes('sessionId='));
+
+    // Test returning Google user
+    const res2 = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credential: 'fake-google-token' })
+    });
+    assert.strictEqual(res2.status, 200);
+    const data2 = await res2.json();
+    assert.strictEqual(data2.user.email, 'googleNEW@example.com');
+  });
+
+  await t.test('AC-3: Google sign-in rejects unverified email or invalid tokens', async () => {
+    app.locals.googleClient = {
+      verifyIdToken: async () => ({
+        getPayload: () => ({
+          sub: 'google_unverified',
+          email: 'unverified@example.com',
+          email_verified: false,
+          name: 'Unverified'
+        })
+      })
+    };
+
+    const res = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credential: 'token' })
+    });
+    assert.strictEqual(res.status, 401);
+
+    const resMissing = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    assert.strictEqual(resMissing.status, 401);
+  });
+
+  await t.test('AC-3: Securely link existing local account after verifying account ownership', async () => {
+    await services.registerUser('localtoLink@example.com', 'password123', 'Local Link User');
+
+    app.locals.googleClient = {
+      verifyIdToken: async () => ({
+        getPayload: () => ({
+          sub: 'google_linked_sub_999',
+          email: 'localtoLink@example.com',
+          email_verified: true,
+          name: 'Google Linked Name'
+        })
+      })
+    };
+
+    const res = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credential: 'link-token' })
+    });
+    assert.strictEqual(res.status, 200);
+    const data = await res.json();
+    assert.strictEqual(data.user.email, 'localtoLink@example.com');
+
+    const dbUser = await dbAccess.getUserByGoogleId('google_linked_sub_999');
+    assert.notStrictEqual(dbUser, null);
+    assert.strictEqual(dbUser.email, 'localtoLink@example.com');
+  });
+
+  await t.test('GET /api/auth/google-config returns client ID', async () => {
+    const res = await fetch(`${baseUrl}/api/auth/google-config`);
+    assert.strictEqual(res.status, 200);
+    const data = await res.json();
+    assert.ok('clientId' in data);
+  });
+
+  await t.test('Service unit tests for authenticateWithGoogle edge cases', async (t) => {
+    await assert.rejects(async () => {
+      await services.authenticateWithGoogle(null);
+    }, /Google ID token is required/);
+
+    await assert.rejects(async () => {
+      await services.authenticateWithGoogle('token', async () => ({}));
+    }, /Invalid Google token payload/);
+
+    await assert.rejects(async () => {
+      await services.authenticateWithGoogle('token', async () => ({ sub: 's', email: 'e@e.com', email_verified: false }));
+    }, /Google email is not verified/);
+
+    await assert.rejects(async () => {
+      const origClientId = process.env.GOOGLE_CLIENT_ID;
+      delete process.env.GOOGLE_CLIENT_ID;
+      try {
+        await services.authenticateWithGoogle('token');
+      } finally {
+        process.env.GOOGLE_CLIENT_ID = origClientId;
+      }
+    }, /GOOGLE_CLIENT_ID is not configured/);
+
+    await t.test('authenticateWithGoogle uses default OAuth2Client when googleClient not passed', async () => {
+      const origVerify = OAuth2Client.prototype.verifyIdToken;
+      OAuth2Client.prototype.verifyIdToken = async () => ({
+        getPayload: () => ({
+          sub: 'google_default_client',
+          email: 'defaultclient@example.com',
+          email_verified: true,
+          name: 'Default Client User'
+        })
+      });
+      try {
+        process.env.GOOGLE_CLIENT_ID = 'test-client-id';
+        const result = await services.authenticateWithGoogle('some-token');
+        assert.strictEqual(result.user.email, 'defaultclient@example.com');
+      } finally {
+        OAuth2Client.prototype.verifyIdToken = origVerify;
+      }
+    });
+  });
+
+  await t.test('Regression test: upgrading old schema users table (with password_hash NOT NULL, without google_id)', async () => {
+    await dbAccess.closeDb();
+    if (fs.existsSync(TEST_DB)) {
+      fs.unlinkSync(TEST_DB);
+    }
+    if (fs.existsSync(`${TEST_DB}.bak`)) {
+      fs.unlinkSync(`${TEST_DB}.bak`);
+    }
+
+    const oldDb = new sqlite3.Database(TEST_DB);
+    await new Promise((resolve, reject) => {
+      oldDb.serialize(() => {
+        oldDb.run(`
+          CREATE TABLE users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            name TEXT NOT NULL
+          )
+        `);
+        oldDb.run(`
+          CREATE TABLE study_groups (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            subject TEXT NOT NULL,
+            description TEXT NOT NULL,
+            creator_id INTEGER
+          )
+        `);
+        oldDb.run(`
+          CREATE TABLE study_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            group_id INTEGER NOT NULL,
+            creator_id INTEGER NOT NULL,
+            date TEXT NOT NULL,
+            start_time TEXT NOT NULL,
+            end_time TEXT NOT NULL,
+            FOREIGN KEY (group_id) REFERENCES study_groups(id) ON DELETE CASCADE,
+            FOREIGN KEY (creator_id) REFERENCES users(id) ON DELETE CASCADE
+          )
+        `);
+        oldDb.run(`
+          CREATE TABLE group_memberships (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            group_id INTEGER NOT NULL,
+            UNIQUE(user_id, group_id),
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+            FOREIGN KEY (group_id) REFERENCES study_groups(id) ON DELETE CASCADE
+          )
+        `);
+        oldDb.run(`
+          CREATE TABLE auth_sessions (
+            token_hash TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+          )
+        `);
+        oldDb.run(`INSERT INTO users (email, password_hash, name) VALUES ('olduser@example.com', 'somehash', 'Old User')`, function(err) {
+          if (err) return reject(err);
+          const oldUserId = this.lastID;
+          oldDb.run(`INSERT INTO study_groups (name, subject, description, creator_id) VALUES ('Group 1', 'Subj', 'Desc', ?)`, [oldUserId], function(err) {
+            if (err) return reject(err);
+            const groupId = this.lastID;
+            oldDb.run(`INSERT INTO group_memberships (user_id, group_id) VALUES (?, ?)`, [oldUserId, groupId], (err) => {
+              if (err) return reject(err);
+              oldDb.close((err) => {
+                if (err) return reject(err);
+                resolve();
+              });
+            });
+          });
+        });
+      });
+    });
+
+    await dbAccess.initDb();
+
+    const migratedUser = await dbAccess.getUserByEmail('olduser@example.com');
+    assert.notStrictEqual(migratedUser, null);
+    assert.strictEqual(migratedUser.name, 'Old User');
+
+    const googleUser = await dbAccess.createUser('googlemigrated@example.com', null, 'Google Migrated', 'google_sub_migrated');
+    assert.ok(googleUser.id);
+    const dbGoogleUser = await dbAccess.getUserByGoogleId('google_sub_migrated');
+    assert.strictEqual(dbGoogleUser.email, 'googlemigrated@example.com');
+    assert.strictEqual(dbGoogleUser.password_hash, null);
+
+    assert.strictEqual(fs.existsSync(`${TEST_DB}.bak`), true);
+
+    await dbAccess.closeDb();
+    if (fs.existsSync(TEST_DB)) fs.unlinkSync(TEST_DB);
+    if (fs.existsSync(`${TEST_DB}.bak`)) fs.unlinkSync(`${TEST_DB}.bak`);
   });
 });

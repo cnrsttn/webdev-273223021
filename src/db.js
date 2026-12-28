@@ -1,5 +1,6 @@
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
+const fs = require('fs');
 
 let db = null;
 
@@ -14,17 +15,129 @@ function getDb() {
 function initDb() {
   return new Promise((resolve, reject) => {
     const database = getDb();
-    database.serialize(() => {
-      database.run(`PRAGMA foreign_keys = ON;`);
-      database.run(`
-        CREATE TABLE IF NOT EXISTS users (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          email TEXT UNIQUE NOT NULL,
-          password_hash TEXT NOT NULL,
-          name TEXT NOT NULL
-        )
-      `);
+    const dbFile = process.env.DB_FILE || path.join(__dirname, '../database.sqlite');
 
+    database.serialize(() => {
+      database.run(`PRAGMA foreign_keys = ON;`, (err) => {
+        if (err) return reject(err);
+
+        database.all(`PRAGMA table_info(users);`, [], (err, rows) => {
+          if (err) return reject(err);
+
+          const tableExists = rows && rows.length > 0;
+          const hasGoogleId = tableExists && rows.some(r => r.name === 'google_id');
+          const passwordHashNotNull = tableExists && rows.some(r => r.name === 'password_hash' && r.notnull === 1);
+
+          const needsMigration = tableExists && (!hasGoogleId || passwordHashNotNull);
+
+          if (needsMigration) {
+            try {
+              if (dbFile !== ':memory:' && fs.existsSync(dbFile)) {
+                fs.copyFileSync(dbFile, `${dbFile}.bak`);
+              }
+            } catch (backupErr) {
+              return reject(backupErr);
+            }
+
+            database.run(`PRAGMA foreign_keys = OFF;`, (err) => {
+              if (err) return reject(err);
+              database.run(`BEGIN TRANSACTION;`, (err) => {
+                if (err) {
+                  database.run(`PRAGMA foreign_keys = ON;`, () => {});
+                  return reject(err);
+                }
+
+                const copyCols = hasGoogleId ? 'id, email, password_hash, name, google_id' : 'id, email, password_hash, name, NULL AS google_id';
+                const createNewTableSQL = `
+                  CREATE TABLE users_new (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    email TEXT UNIQUE NOT NULL,
+                    password_hash TEXT,
+                    name TEXT NOT NULL,
+                    google_id TEXT UNIQUE
+                  )
+                `;
+
+                database.run(createNewTableSQL, (err) => {
+                  if (err) {
+                    database.run(`ROLLBACK;`, () => {
+                      database.run(`PRAGMA foreign_keys = ON;`, () => {});
+                    });
+                    return reject(err);
+                  }
+
+                  database.run(`INSERT INTO users_new (id, email, password_hash, name, google_id) SELECT ${copyCols} FROM users;`, (err) => {
+                    if (err) {
+                      database.run(`ROLLBACK;`, () => {
+                        database.run(`PRAGMA foreign_keys = ON;`, () => {});
+                      });
+                      return reject(err);
+                    }
+
+                    database.run(`DROP TABLE users;`, (err) => {
+                      if (err) {
+                        database.run(`ROLLBACK;`, () => {
+                          database.run(`PRAGMA foreign_keys = ON;`, () => {});
+                        });
+                        return reject(err);
+                      }
+
+                      database.run(`ALTER TABLE users_new RENAME TO users;`, (err) => {
+                        if (err) {
+                          database.run(`ROLLBACK;`, () => {
+                            database.run(`PRAGMA foreign_keys = ON;`, () => {});
+                          });
+                          return reject(err);
+                        }
+
+                        database.all(`PRAGMA foreign_key_check;`, [], (err, fkRows) => {
+                          if (err || (fkRows && fkRows.length > 0)) {
+                            const fkErr = err || new Error(`Foreign key integrity check failed during migration: ${JSON.stringify(fkRows)}`);
+                            database.run(`ROLLBACK;`, () => {
+                              database.run(`PRAGMA foreign_keys = ON;`, () => {});
+                            });
+                            return reject(fkErr);
+                          }
+
+                          database.run(`COMMIT;`, (err) => {
+                            if (err) {
+                              database.run(`ROLLBACK;`, () => {
+                                database.run(`PRAGMA foreign_keys = ON;`, () => {});
+                              });
+                              return reject(err);
+                            }
+
+                            database.run(`PRAGMA foreign_keys = ON;`, (err) => {
+                              if (err) return reject(err);
+                              proceedWithRestOfInit();
+                            });
+                          });
+                        });
+                      });
+                    });
+                  });
+                });
+              });
+            });
+          } else {
+            database.run(`
+              CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT UNIQUE NOT NULL,
+                password_hash TEXT,
+                name TEXT NOT NULL,
+                google_id TEXT UNIQUE
+              )
+            `, (err) => {
+              if (err) return reject(err);
+              proceedWithRestOfInit();
+            });
+          }
+        });
+      });
+    });
+
+    function proceedWithRestOfInit() {
       database.run(`
         CREATE TABLE IF NOT EXISTS study_groups (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -33,59 +146,62 @@ function initDb() {
           description TEXT NOT NULL,
           creator_id INTEGER
         )
-      `);
-
-      database.run(`
-        CREATE TABLE IF NOT EXISTS study_sessions (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          group_id INTEGER NOT NULL,
-          creator_id INTEGER NOT NULL,
-          date TEXT NOT NULL,
-          start_time TEXT NOT NULL,
-          end_time TEXT NOT NULL,
-          FOREIGN KEY (group_id) REFERENCES study_groups(id) ON DELETE CASCADE,
-          FOREIGN KEY (creator_id) REFERENCES users(id) ON DELETE CASCADE
-        )
-      `);
-
-      database.run(`
-        CREATE TABLE IF NOT EXISTS group_memberships (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          user_id INTEGER NOT NULL,
-          group_id INTEGER NOT NULL,
-          UNIQUE(user_id, group_id),
-          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-          FOREIGN KEY (group_id) REFERENCES study_groups(id) ON DELETE CASCADE
-        )
-      `);
-
-      database.run(`
-        CREATE TABLE IF NOT EXISTS auth_sessions (
-          token_hash TEXT PRIMARY KEY,
-          user_id INTEGER NOT NULL,
-          created_at TEXT NOT NULL,
-          expires_at TEXT NOT NULL,
-          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-        )
       `, (err) => {
         if (err) return reject(err);
-        database.get(`SELECT COUNT(*) as count FROM study_groups`, (err, row) => {
+        database.run(`
+          CREATE TABLE IF NOT EXISTS study_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            group_id INTEGER NOT NULL,
+            creator_id INTEGER NOT NULL,
+            date TEXT NOT NULL,
+            start_time TEXT NOT NULL,
+            end_time TEXT NOT NULL,
+            FOREIGN KEY (group_id) REFERENCES study_groups(id) ON DELETE CASCADE,
+            FOREIGN KEY (creator_id) REFERENCES users(id) ON DELETE CASCADE
+          )
+        `, (err) => {
           if (err) return reject(err);
-          if (row.count === 0) {
-            const stmt = database.prepare(`INSERT INTO study_groups (name, subject, description) VALUES (?, ?, ?)`);
-            stmt.run('Calculus Study Group', 'Mathematics', 'Solving calculus problems together.');
-            stmt.run('JavaScript Fundamentals', 'Computer Science', 'Learning JS basics and advanced concepts.');
-            stmt.run('Organic Chemistry Club', 'Chemistry', 'Reviewing reaction mechanisms and lab reports.');
-            stmt.finalize((err) => {
+          database.run(`
+            CREATE TABLE IF NOT EXISTS group_memberships (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              user_id INTEGER NOT NULL,
+              group_id INTEGER NOT NULL,
+              UNIQUE(user_id, group_id),
+              FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+              FOREIGN KEY (group_id) REFERENCES study_groups(id) ON DELETE CASCADE
+            )
+          `, (err) => {
+            if (err) return reject(err);
+            database.run(`
+              CREATE TABLE IF NOT EXISTS auth_sessions (
+                token_hash TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+              )
+            `, (err) => {
               if (err) return reject(err);
-              resolve();
+              database.get(`SELECT COUNT(*) as count FROM study_groups`, (err, row) => {
+                if (err) return reject(err);
+                if (row.count === 0) {
+                  const stmt = database.prepare(`INSERT INTO study_groups (name, subject, description) VALUES (?, ?, ?)`);
+                  stmt.run('Calculus Study Group', 'Mathematics', 'Solving calculus problems together.');
+                  stmt.run('JavaScript Fundamentals', 'Computer Science', 'Learning JS basics and advanced concepts.');
+                  stmt.run('Organic Chemistry Club', 'Chemistry', 'Reviewing reaction mechanisms and lab reports.');
+                  stmt.finalize((err) => {
+                    if (err) return reject(err);
+                    resolve();
+                  });
+                } else {
+                  resolve();
+                }
+              });
             });
-          } else {
-            resolve();
-          }
+          });
         });
       });
-    });
+    }
   });
 }
 
@@ -103,11 +219,11 @@ function closeDb() {
 }
 
 // Data access functions (only place where SQL is written)
-function createUser(email, passwordHash, name) {
+function createUser(email, passwordHash, name, googleId = null) {
   return new Promise((resolve, reject) => {
     getDb().run(
-      `INSERT INTO users (email, password_hash, name) VALUES (?, ?, ?)`,
-      [email, passwordHash, name],
+      `INSERT INTO users (email, password_hash, name, google_id) VALUES (?, ?, ?, ?)`,
+      [email, passwordHash, name, googleId],
       function (err) {
         if (err) return reject(err);
         resolve({ id: this.lastID, email, name });
@@ -122,6 +238,28 @@ function getUserByEmail(email) {
       if (err) return reject(err);
       resolve(row || null);
     });
+  });
+}
+
+function getUserByGoogleId(googleId) {
+  return new Promise((resolve, reject) => {
+    getDb().get(`SELECT * FROM users WHERE google_id = ?`, [googleId], (err, row) => {
+      if (err) return reject(err);
+      resolve(row || null);
+    });
+  });
+}
+
+function updateUserGoogleId(userId, googleId) {
+  return new Promise((resolve, reject) => {
+    getDb().run(
+      `UPDATE users SET google_id = ? WHERE id = ?`,
+      [googleId, userId],
+      function (err) {
+        if (err) return reject(err);
+        getUserById(userId).then(resolve).catch(reject);
+      }
+    );
   });
 }
 
@@ -366,6 +504,8 @@ module.exports = {
   closeDb,
   createUser,
   getUserByEmail,
+  getUserByGoogleId,
+  updateUserGoogleId,
   getUserById,
   getAllGroups,
   getGroupById,

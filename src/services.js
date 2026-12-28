@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { OAuth2Client } = require('google-auth-library');
 const dbAccess = require('./db');
 
 function hashPassword(password) {
@@ -307,6 +308,64 @@ async function revokeAuthSession(token) {
   await dbAccess.deleteAuthSession(tokenHash);
 }
 
+async function authenticateWithGoogle(idToken, googleClient) {
+  if (!idToken || typeof idToken !== 'string') {
+    throw new Error('Google ID token is required');
+  }
+
+  let payload;
+  if (googleClient && typeof googleClient.verifyIdToken === 'function') {
+    const ticket = await googleClient.verifyIdToken({
+      idToken,
+      audience: process.env.GOOGLE_CLIENT_ID
+    });
+    payload = ticket.getPayload();
+  } else if (googleClient && typeof googleClient === 'function') {
+    payload = await googleClient(idToken);
+  } else {
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    if (!clientId) {
+      throw new Error('GOOGLE_CLIENT_ID is not configured');
+    }
+    const client = new OAuth2Client(clientId);
+    const ticket = await client.verifyIdToken({
+      idToken,
+      audience: clientId
+    });
+    payload = ticket.getPayload();
+  }
+
+  if (!payload || !payload.email || !payload.sub) {
+    throw new Error('Invalid Google token payload');
+  }
+
+  if (!payload.email_verified) {
+    throw new Error('Google email is not verified');
+  }
+
+  const googleId = payload.sub;
+  const email = payload.email;
+  const name = payload.name || email.split('@')[0];
+
+  let user = await dbAccess.getUserByGoogleId(googleId);
+  if (!user) {
+    user = await dbAccess.getUserByEmail(email);
+    if (user) {
+      await dbAccess.updateUserGoogleId(user.id, googleId);
+      user = await dbAccess.getUserById(user.id);
+    } else {
+      const created = await dbAccess.createUser(email, null, name, googleId);
+      user = await dbAccess.getUserById(created.id);
+    }
+  }
+
+  const token = await createAuthSession(user.id);
+  return {
+    token,
+    user: { id: user.id, email: user.email, name: user.name }
+  };
+}
+
 module.exports = {
   hashPassword,
   verifyPassword,
@@ -327,5 +386,6 @@ module.exports = {
   getFallbackRecommendations,
   createAuthSession,
   getUserByToken,
-  revokeAuthSession
+  revokeAuthSession,
+  authenticateWithGoogle
 };

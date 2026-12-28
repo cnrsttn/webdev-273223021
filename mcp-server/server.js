@@ -2,6 +2,7 @@ const readline = require('node:readline');
 const fs = require('node:fs');
 const path = require('node:path');
 const services = require('../src/services');
+const dbAccess = require('../src/db');
 
 // The lectures, read once when the server starts.
 const lectures = JSON.parse(
@@ -257,8 +258,18 @@ const lines = readline.createInterface({
   input: process.stdin
 });
 
-lines.on('line', async (line) => {
-  const reply = await handle(JSON.parse(line));
+async function main() {
+  try {
+    for await (const line of lines) {
+      const reply = await handle(JSON.parse(line));
+      if (reply) send(reply);
+    }
+  } finally {
+    await dbAccess.closeDb();
+  }
+}
 
-  if (reply) send(reply);
+main().catch((err) => {
+  console.error(err.message);
+  process.exitCode = 1;
 });
