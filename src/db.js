@@ -15,6 +15,7 @@ function initDb() {
   return new Promise((resolve, reject) => {
     const database = getDb();
     database.serialize(() => {
+      database.run(`PRAGMA foreign_keys = ON;`);
       database.run(`
         CREATE TABLE IF NOT EXISTS users (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -31,6 +32,19 @@ function initDb() {
           subject TEXT NOT NULL,
           description TEXT NOT NULL,
           creator_id INTEGER
+        )
+      `);
+
+      database.run(`
+        CREATE TABLE IF NOT EXISTS study_sessions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          group_id INTEGER NOT NULL,
+          creator_id INTEGER NOT NULL,
+          date TEXT NOT NULL,
+          start_time TEXT NOT NULL,
+          end_time TEXT NOT NULL,
+          FOREIGN KEY (group_id) REFERENCES study_groups(id) ON DELETE CASCADE,
+          FOREIGN KEY (creator_id) REFERENCES users(id) ON DELETE CASCADE
         )
       `, (err) => {
         if (err) return reject(err);
@@ -139,6 +153,75 @@ function deleteGroup(id) {
   });
 }
 
+function createSession(groupId, creatorId, date, startTime, endTime) {
+  return new Promise((resolve, reject) => {
+    getDb().run(
+      `INSERT INTO study_sessions (group_id, creator_id, date, start_time, end_time) VALUES (?, ?, ?, ?, ?)`,
+      [groupId, creatorId, date, startTime, endTime],
+      function (err) {
+        if (err) return reject(err);
+        resolve({
+          id: this.lastID,
+          group_id: groupId,
+          creator_id: creatorId,
+          date,
+          start_time: startTime,
+          end_time: endTime
+        });
+      }
+    );
+  });
+}
+
+function getSessionById(id) {
+  return new Promise((resolve, reject) => {
+    getDb().get(`SELECT * FROM study_sessions WHERE id = ?`, [id], (err, row) => {
+      if (err) return reject(err);
+      resolve(row || null);
+    });
+  });
+}
+
+function getSessionsByGroup(groupId) {
+  return new Promise((resolve, reject) => {
+    getDb().all(`SELECT * FROM study_sessions WHERE group_id = ?`, [groupId], (err, rows) => {
+      if (err) return reject(err);
+      resolve(rows || []);
+    });
+  });
+}
+
+function getSessionsByGroupAndDate(groupId, date) {
+  return new Promise((resolve, reject) => {
+    getDb().all(`SELECT * FROM study_sessions WHERE group_id = ? AND date = ?`, [groupId, date], (err, rows) => {
+      if (err) return reject(err);
+      resolve(rows || []);
+    });
+  });
+}
+
+function updateSession(id, date, startTime, endTime) {
+  return new Promise((resolve, reject) => {
+    getDb().run(
+      `UPDATE study_sessions SET date = ?, start_time = ?, end_time = ? WHERE id = ?`,
+      [date, startTime, endTime, id],
+      function (err) {
+        if (err) return reject(err);
+        getSessionById(id).then(resolve).catch(reject);
+      }
+    );
+  });
+}
+
+function deleteSession(id) {
+  return new Promise((resolve, reject) => {
+    getDb().run(`DELETE FROM study_sessions WHERE id = ?`, [id], function (err) {
+      if (err) return reject(err);
+      resolve(this.changes > 0);
+    });
+  });
+}
+
 module.exports = {
   getDb,
   initDb,
@@ -149,5 +232,11 @@ module.exports = {
   getAllGroups,
   getGroupById,
   createGroup,
-  deleteGroup
+  deleteGroup,
+  createSession,
+  getSessionById,
+  getSessionsByGroup,
+  getSessionsByGroupAndDate,
+  updateSession,
+  deleteSession
 };

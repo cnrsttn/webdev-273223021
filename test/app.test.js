@@ -136,4 +136,53 @@ test('Slice 1 Tests', async (t) => {
     const newG = await services.addNewGroup('Physics Club', 'Physics', 'Quantum mechanics', 1);
     assert.ok(newG.id);
   });
+
+  await t.test('Database operations for study_sessions', async () => {
+    const groups = await dbAccess.getAllGroups();
+    const group = groups[0];
+    const user = await dbAccess.getUserByEmail('alice@example.com');
+
+    // Create session
+    const session = await dbAccess.createSession(group.id, user.id, '2026-06-01', '10:00', '12:00');
+    assert.ok(session.id);
+    assert.strictEqual(session.group_id, group.id);
+    assert.strictEqual(session.creator_id, user.id);
+    assert.strictEqual(session.date, '2026-06-01');
+    assert.strictEqual(session.start_time, '10:00');
+    assert.strictEqual(session.end_time, '12:00');
+
+    // Get by ID
+    const fetched = await dbAccess.getSessionById(session.id);
+    assert.deepStrictEqual(fetched, session);
+
+    // Get by group
+    const groupSessions = await dbAccess.getSessionsByGroup(group.id);
+    assert.strictEqual(groupSessions.length, 1);
+    assert.strictEqual(groupSessions[0].id, session.id);
+
+    // Get by group and date
+    const dateSessions = await dbAccess.getSessionsByGroupAndDate(group.id, '2026-06-01');
+    assert.strictEqual(dateSessions.length, 1);
+    const emptyDateSessions = await dbAccess.getSessionsByGroupAndDate(group.id, '2026-06-02');
+    assert.strictEqual(emptyDateSessions.length, 0);
+
+    // Update session
+    const updated = await dbAccess.updateSession(session.id, '2026-06-01', '11:00', '13:00');
+    assert.strictEqual(updated.start_time, '11:00');
+    assert.strictEqual(updated.end_time, '13:00');
+
+    const fetchedUpdated = await dbAccess.getSessionById(session.id);
+    assert.strictEqual(fetchedUpdated.start_time, '11:00');
+
+    // Delete session
+    const deleted = await dbAccess.deleteSession(session.id);
+    assert.strictEqual(deleted, true);
+    const deletedFetch = await dbAccess.getSessionById(session.id);
+    assert.strictEqual(deletedFetch, null);
+
+    // Foreign key constraint test: invalid group_id or creator_id should fail
+    await assert.rejects(async () => {
+      await dbAccess.createSession(99999, user.id, '2026-06-01', '10:00', '12:00');
+    });
+  });
 });
