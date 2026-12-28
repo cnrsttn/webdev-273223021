@@ -39,11 +39,22 @@ async function authenticateUser(email, password) {
   return { id: user.id, email: user.email, name: user.name };
 }
 
-async function getStudyGroups(subject) {
+async function getStudyGroups(subject, userId) {
+  let groups;
   if (subject !== undefined && subject !== null && subject !== '') {
-    return await dbAccess.searchGroupsBySubject(subject);
+    groups = await dbAccess.searchGroupsBySubject(subject);
+  } else {
+    groups = await dbAccess.getAllGroups();
   }
-  return await dbAccess.getAllGroups();
+  if (userId !== undefined && userId !== null) {
+    const memberships = await dbAccess.getMembershipsByUser(userId);
+    const memberGroupIds = new Set(memberships.map(m => m.group_id));
+    return groups.map(g => ({
+      ...g,
+      is_member: memberGroupIds.has(g.id)
+    }));
+  }
+  return groups.map(g => ({ ...g, is_member: false }));
 }
 
 async function addNewGroup(name, subject, description, creatorId) {

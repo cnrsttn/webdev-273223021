@@ -101,7 +101,7 @@ function createApp() {
     }
     try {
       const subject = req.query.subject;
-      const groups = await services.getStudyGroups(subject);
+      const groups = await services.getStudyGroups(subject, user.id);
       res.json(groups);
     } catch (err) {
       res.status(500).json({ error: err.message });

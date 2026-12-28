@@ -157,6 +157,14 @@ test('Study Groups Application Tests', async (t) => {
 
     const newG = await services.addNewGroup('Physics Club', 'Physics', 'Quantum mechanics', 1);
     assert.ok(newG.id);
+
+    const groupsWithoutUser = await services.getStudyGroups();
+    assert.ok(groupsWithoutUser.length > 0);
+    assert.strictEqual(groupsWithoutUser[0].is_member, false);
+
+    const groupsFilteredWithoutUser = await services.getStudyGroups('Mathematics');
+    assert.ok(groupsFilteredWithoutUser.length > 0);
+    assert.strictEqual(groupsFilteredWithoutUser[0].is_member, false);
   });
 
   await t.test('AC-17 & service validation: Overlapping study sessions and userId requirements', async () => {
@@ -568,6 +576,27 @@ test('Study Groups Application Tests', async (t) => {
     assert.strictEqual(deleted, true);
     const deletedFetch = await dbAccess.getMembership(user.id, group.id);
     assert.strictEqual(deletedFetch, null);
+  });
+
+  await t.test('Database getMembershipsByUser and API group is_member status', async () => {
+    const groups = await dbAccess.getAllGroups();
+    const group = groups[0];
+    const user = await dbAccess.getUserByEmail('alice@example.com');
+
+    await dbAccess.createMembership(user.id, group.id);
+    const membershipsByUser = await dbAccess.getMembershipsByUser(user.id);
+    assert.ok(membershipsByUser.some(m => m.group_id === group.id));
+
+    await setupAPI();
+    const res = await fetch(`${baseUrl}/api/groups`, {
+      headers: { Cookie: aliceCookie }
+    });
+    assert.strictEqual(res.status, 200);
+    const fetchedGroups = await res.json();
+    const target = fetchedGroups.find(g => g.id === group.id);
+    assert.strictEqual(target.is_member, true);
+
+    await dbAccess.deleteMembership(user.id, group.id);
   });
 
   await t.test('AC-4: A signed-in student sees all available study groups', async () => {

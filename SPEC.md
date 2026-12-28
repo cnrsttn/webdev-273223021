@@ -111,6 +111,11 @@ The route in src/app.js checks the error message "Group not found" to return HTT
 | --- | --- |
 | AC-1 | Registration test in app.test.js |
 | AC-2 | Login test in app.test.js |
+| AC-4 | AC-4 study groups test in app.test.js |
+| AC-5 | AC-5 group creation test in app.test.js |
+| AC-6 | AC-6 group join test in app.test.js |
+| AC-7 | AC-7 group leave test in app.test.js |
+| AC-8 | AC-8 subject search test in app.test.js |
 | AC-10 | Login redirect test in app.test.js |
 | AC-11 | Study groups list test in app.test.js |
 | AC-12 | Group deletion test in app.test.js |
@@ -122,6 +127,6 @@ The route in src/app.js checks the error message "Group not found" to return HTT
 | AC-18 | Authentication and authorization test in app.test.js |
 
 ## Spec vs result
-- Passed: Registration, login, redirect to /login, study groups loaded from database, and study sessions REST API endpoints (AC-13 through AC-18).
+- Passed: Registration, login, redirect to /login, study groups list, group creation, group join/leave, subject search, and study sessions REST API endpoints (AC-4 through AC-8, AC-10 through AC-18).
 - Missed: None.
-- Changed: Added AC-10, AC-11 and AC-12 for Slice 1, and AC-13 through AC-18 for Slice 2 Study Sessions.
+- Changed: Added AC-10, AC-11 and AC-12 for Slice 1, AC-13 through AC-18 for Slice 2 Study Sessions, and AC-4 through AC-8 for Study Groups & Memberships.

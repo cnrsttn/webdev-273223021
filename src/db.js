@@ -285,6 +285,19 @@ function getMembershipsByGroup(groupId) {
   });
 }
 
+function getMembershipsByUser(userId) {
+  return new Promise((resolve, reject) => {
+    getDb().all(
+      `SELECT * FROM group_memberships WHERE user_id = ?`,
+      [userId],
+      (err, rows) => {
+        if (err) return reject(err);
+        resolve(rows || []);
+      }
+    );
+  });
+}
+
 function searchGroupsBySubject(subject) {
   return new Promise((resolve, reject) => {
     getDb().all(
@@ -319,5 +332,6 @@ module.exports = {
   deleteMembership,
   getMembership,
   getMembershipsByGroup,
+  getMembershipsByUser,
   searchGroupsBySubject
 };
