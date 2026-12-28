@@ -59,8 +59,25 @@ Study groups
 - Group details screen: Students can view and join a group.
 
 ## Architecture
-<!-- Exercise 3. One request traced through every layer, naming the file for each one,
-     plus one place where your own code does not match this layering. -->
+ ### Backend
+
+- Route: In src/app.js, the POST /api/groups/:groupId/sessions route checks if the user is signed in and calls the service function.
+
+- Service: In src/services.js, createStudySession() checks the input, group existence and overlapping sessions.
+
+- Database: In src/db.js, createSession() saves the session into the SQLite database using an INSERT query.
+
+### Frontend
+
+- View: In public/groups.html, renderSessionForm() displays the form and loadSessions() displays the sessions.
+
+- State: loadSessions() handles loading, empty, success and error states.
+
+- REST API Call: createSession() uses fetch() to send a POST request and refreshes the session list after success.
+
+### Architecture Mismatch
+
+The route in src/app.js checks the error message "Group not found" to return HTTP 404. This creates a dependency on the service error message. A custom error class would be a better solution. I left it this way because the current implementation works correctly for this case.
 
 ## Acceptance criteria
 <!-- Every criterion carries an id. A test proves it by naming that id in its title, for example
