@@ -99,6 +99,102 @@ function createApp() {
     }
   });
 
+  app.get('/api/groups/:groupId/sessions', async (req, res) => {
+    const user = getSessionUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    try {
+      const sessions = await services.getStudySessions(Number(req.params.groupId));
+      res.json(sessions);
+    } catch (err) {
+      if (err.message === 'Group not found') {
+        return res.status(404).json({ error: err.message });
+      }
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/groups/:groupId/sessions', async (req, res) => {
+    const user = getSessionUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    try {
+      const { date, startTime, endTime } = req.body;
+      const session = await services.createStudySession(
+        Number(req.params.groupId),
+        user.id,
+        date,
+        startTime,
+        endTime
+      );
+      res.status(201).json(session);
+    } catch (err) {
+      if (err.name === 'SessionConflictError') {
+        return res.status(409).json({ error: err.message });
+      }
+      if (err.message === 'Group not found') {
+        return res.status(404).json({ error: err.message });
+      }
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.put('/api/sessions/:sessionId', async (req, res) => {
+    const user = getSessionUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    try {
+      const { date, startTime, endTime } = req.body;
+      const session = await services.updateStudySession(
+        Number(req.params.sessionId),
+        date,
+        startTime,
+        endTime,
+        user.id
+      );
+      res.json(session);
+    } catch (err) {
+      if (err.name === 'SessionConflictError') {
+        return res.status(409).json({ error: err.message });
+      }
+      if (err.name === 'ForbiddenError' || err.message.includes('Unauthorized')) {
+        return res.status(403).json({ error: err.message });
+      }
+      if (err.message === 'Session not found') {
+        return res.status(404).json({ error: err.message });
+      }
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.delete('/api/sessions/:sessionId', async (req, res) => {
+    const user = getSessionUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    try {
+      const result = await services.deleteStudySession(
+        Number(req.params.sessionId),
+        user.id
+      );
+      if (!result) {
+        return res.status(404).json({ error: 'Session not found' });
+      }
+      res.json({ success: true });
+    } catch (err) {
+      if (err.name === 'ForbiddenError' || err.message.includes('Unauthorized')) {
+        return res.status(403).json({ error: err.message });
+      }
+      if (err.message === 'Session not found') {
+        return res.status(404).json({ error: err.message });
+      }
+      res.status(400).json({ error: err.message });
+    }
+  });
+
   return app;
 }
 

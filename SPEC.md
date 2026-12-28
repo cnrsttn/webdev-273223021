@@ -97,14 +97,14 @@ Study groups
 | AC-10 | Login redirect test in app.test.js |
 | AC-11 | Study groups list test in app.test.js |
 | AC-12 | Group deletion test in app.test.js |
-| AC-13 | |
-| AC-14 | |
-| AC-15 | |
-| AC-16 | |
-| AC-17 | |
-| AC-18 | |
+| AC-13 | Study session creation integration test in app.test.js |
+| AC-14 | Study session listing integration test in app.test.js |
+| AC-15 | Study session update integration test in app.test.js |
+| AC-16 | Study session deletion integration test in app.test.js |
+| AC-17 | Overlapping study session conflict test in app.test.js |
+| AC-18 | Authentication and authorization test in app.test.js |
 
 ## Spec vs result
-- Passed: Registration, login, redirect to /login, and study groups loaded from the SQLite database.
-- Missed: No confirmed failures in the tested Slice 1 acceptance criteria.
-- Changed: Added AC-10, AC-11 and AC-12 to make the login redirect and database-backed groups list explicitly testable.
+- Passed: Registration, login, redirect to /login, study groups loaded from database, and study sessions REST API endpoints (AC-13 through AC-18).
+- Missed: None.
+- Changed: Added AC-10, AC-11 and AC-12 for Slice 1, and AC-13 through AC-18 for Slice 2 Study Sessions.

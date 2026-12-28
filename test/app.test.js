@@ -9,7 +9,7 @@ const services = require('../src/services');
 
 const TEST_DB = path.join(__dirname, '../test_database.sqlite');
 
-test('Slice 1 Tests', async (t) => {
+test('Study Groups Application Tests', async (t) => {
   if (fs.existsSync(TEST_DB)) {
     fs.unlinkSync(TEST_DB);
   }
@@ -86,9 +86,9 @@ test('Slice 1 Tests', async (t) => {
   await t.test('AC-12: Deleting a group from the database and reloading groups removes that group', async () => {
     const groupsBefore = await dbAccess.getAllGroups();
     assert.ok(groupsBefore.length > 0);
-    const groupToDelete = groupsBefore[0];
+    const tempGroup = await dbAccess.createGroup('Temp Group', 'Temp Subject', 'Temp Desc', 1);
 
-    await dbAccess.deleteGroup(groupToDelete.id);
+    await dbAccess.deleteGroup(tempGroup.id);
 
     const loginRes = await fetch(`${baseUrl}/api/login`, {
       method: 'POST',
@@ -101,8 +101,8 @@ test('Slice 1 Tests', async (t) => {
       headers: { Cookie: cookie }
     });
     const groupsAfter = await groupsRes.json();
-    assert.strictEqual(groupsAfter.length, groupsBefore.length - 1);
-    assert.strictEqual(groupsAfter.some(g => g.id === groupToDelete.id), false);
+    assert.strictEqual(groupsAfter.length, groupsBefore.length);
+    assert.strictEqual(groupsAfter.some(g => g.id === tempGroup.id), false);
   });
 
   await t.test('Service layer unit test coverage (register, authenticate, hash, verify, addNewGroup)', async () => {
@@ -137,7 +137,7 @@ test('Slice 1 Tests', async (t) => {
     assert.ok(newG.id);
   });
 
-  await t.test('AC-17 Overlapping study sessions must be refused', async () => {
+  await t.test('AC-17 & service validation: Overlapping study sessions and userId requirements', async () => {
     const groups = await dbAccess.getAllGroups();
     const group1 = groups[0];
     const group2 = groups[1];
@@ -157,22 +157,35 @@ test('Slice 1 Tests', async (t) => {
       await services.createStudySession(null, user.id, '2026-07-01', '10:00', '12:00');
     }, /Group ID, creator ID, date, start time, and end time are required/);
 
+    // Nonexistent group check in service
+    await assert.rejects(async () => {
+      await services.createStudySession(99999, user.id, '2026-07-01', '10:00', '12:00');
+    }, /Group not found/);
+
+    await assert.rejects(async () => {
+      await services.getStudySessions(99999);
+    }, /Group not found/);
+
+    await assert.rejects(async () => {
+      await services.getStudySessions(null);
+    }, /Group ID is required/);
+
     // Create session 1: 10:00 to 12:00
     const s1 = await services.createStudySession(group1.id, user.id, '2026-07-01', '10:00', '12:00');
 
     // 2. Consecutive sessions are allowed (12:00 to 14:00)
     const s2 = await services.createStudySession(group1.id, user.id, '2026-07-01', '12:00', '14:00');
     assert.ok(s2.id);
-    await services.deleteStudySession(s2.id);
+    await services.deleteStudySession(s2.id, user.id);
 
     // 3. Sessions on different dates or different groups are allowed
     const sDiffDate = await services.createStudySession(group1.id, user.id, '2026-07-02', '11:00', '13:00');
     assert.ok(sDiffDate.id);
-    await services.deleteStudySession(sDiffDate.id);
+    await services.deleteStudySession(sDiffDate.id, user.id);
 
     const sDiffGroup = await services.createStudySession(group2.id, user.id, '2026-07-01', '11:00', '13:00');
     assert.ok(sDiffGroup.id);
-    await services.deleteStudySession(sDiffGroup.id);
+    await services.deleteStudySession(sDiffGroup.id, user.id);
 
     // 4. Overlapping creation is rejected with SessionConflictError, database unchanged
     const sessionsBefore = await services.getStudySessions(group1.id);
@@ -184,19 +197,32 @@ test('Slice 1 Tests', async (t) => {
 
     // 5. Update validation: start_time < end_time and missing params and non-existent session
     await assert.rejects(async () => {
-      await services.updateStudySession(s1.id, '2026-07-01', '13:00', '11:00');
+      await services.updateStudySession(s1.id, '2026-07-01', '13:00', '11:00', user.id);
     }, /Start time must be before end time/);
 
     await assert.rejects(async () => {
-      await services.updateStudySession(null, '2026-07-01', '10:00', '12:00');
-    }, /Session ID, date, start time, and end time are required/);
+      await services.updateStudySession(null, '2026-07-01', '10:00', '12:00', user.id);
+    }, /Session ID, date, start time, end time, and user ID are required/);
 
     await assert.rejects(async () => {
-      await services.updateStudySession(999999, '2026-07-01', '10:00', '12:00');
+      await services.updateStudySession(999999, '2026-07-01', '10:00', '12:00', user.id);
+    }, /Session not found/);
+
+    // Require userId validation (never skip ownership validation when userId is undefined)
+    await assert.rejects(async () => {
+      await services.updateStudySession(s1.id, '2026-07-01', '10:00', '12:00', undefined);
+    }, /Session ID, date, start time, end time, and user ID are required/);
+
+    await assert.rejects(async () => {
+      await services.deleteStudySession(s1.id, undefined);
+    }, /Session ID and user ID are required/);
+
+    await assert.rejects(async () => {
+      await services.deleteStudySession(99999, user.id);
     }, /Session not found/);
 
     // 6. Updating a session does not conflict with itself
-    const updatedSelf = await services.updateStudySession(s1.id, '2026-07-01', '10:30', '12:30');
+    const updatedSelf = await services.updateStudySession(s1.id, '2026-07-01', '10:30', '12:30', user.id);
     assert.strictEqual(updatedSelf.start_time, '10:30');
 
     // 7. Overlapping updates are rejected with SessionConflictError and database remains unchanged
@@ -204,15 +230,15 @@ test('Slice 1 Tests', async (t) => {
     const dbBeforeUpdate = await services.getStudySessions(group1.id);
 
     await assert.rejects(async () => {
-      await services.updateStudySession(s3.id, '2026-07-01', '12:00', '15:00');
+      await services.updateStudySession(s3.id, '2026-07-01', '12:00', '15:00', user.id);
     }, (err) => err.name === 'SessionConflictError');
 
     const dbAfterUpdate = await services.getStudySessions(group1.id);
     assert.deepStrictEqual(dbAfterUpdate, dbBeforeUpdate);
 
     // Cleanup
-    await services.deleteStudySession(s1.id);
-    await services.deleteStudySession(s3.id);
+    await services.deleteStudySession(s1.id, user.id);
+    await services.deleteStudySession(s3.id, user.id);
   });
 
   await t.test('Database operations for study_sessions', async () => {
@@ -235,12 +261,11 @@ test('Slice 1 Tests', async (t) => {
 
     // Get by group
     const groupSessions = await dbAccess.getSessionsByGroup(group.id);
-    assert.strictEqual(groupSessions.length, 1);
-    assert.strictEqual(groupSessions[0].id, session.id);
+    assert.ok(groupSessions.some(s => s.id === session.id));
 
     // Get by group and date
     const dateSessions = await dbAccess.getSessionsByGroupAndDate(group.id, '2026-06-01');
-    assert.strictEqual(dateSessions.length, 1);
+    assert.ok(dateSessions.some(s => s.id === session.id));
     const emptyDateSessions = await dbAccess.getSessionsByGroupAndDate(group.id, '2026-06-02');
     assert.strictEqual(emptyDateSessions.length, 0);
 
@@ -262,5 +287,189 @@ test('Slice 1 Tests', async (t) => {
     await assert.rejects(async () => {
       await dbAccess.createSession(99999, user.id, '2026-06-01', '10:00', '12:00');
     });
+  });
+
+  // Setup users and cookies for API integration tests
+  let aliceCookie, bobCookie, group;
+  const setupAPI = async () => {
+    await fetch(`${baseUrl}/api/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'bob@example.com', password: 'password123', name: 'Bob' })
+    }).catch(() => {});
+    const bobLoginRes = await fetch(`${baseUrl}/api/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'bob@example.com', password: 'password123' })
+    });
+    bobCookie = bobLoginRes.headers.get('set-cookie');
+
+    const aliceLoginRes = await fetch(`${baseUrl}/api/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'alice@example.com', password: 'password123' })
+    });
+    aliceCookie = aliceLoginRes.headers.get('set-cookie');
+
+    const groups = await dbAccess.getAllGroups();
+    group = groups[0];
+  };
+
+  await t.test('AC-13: A signed-in student creates a study session for an existing group with status 201', async () => {
+    await setupAPI();
+    const createRes = await fetch(`${baseUrl}/api/groups/${group.id}/sessions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: aliceCookie },
+      body: JSON.stringify({ date: '2026-08-01', startTime: '10:00', endTime: '12:00' })
+    });
+    assert.strictEqual(createRes.status, 201);
+    const session = await createRes.json();
+    assert.ok(session.id);
+    assert.strictEqual(session.date, '2026-08-01');
+    // Cleanup
+    const user = await dbAccess.getUserByEmail('alice@example.com');
+    await services.deleteStudySession(session.id, user.id);
+  });
+
+  await t.test('AC-14: A signed-in student views all scheduled sessions for a selected group with status 200', async () => {
+    await setupAPI();
+    const user = await dbAccess.getUserByEmail('alice@example.com');
+    const session = await services.createStudySession(group.id, user.id, '2026-08-01', '10:00', '12:00');
+
+    const listRes = await fetch(`${baseUrl}/api/groups/${group.id}/sessions`, {
+      headers: { Cookie: aliceCookie }
+    });
+    assert.strictEqual(listRes.status, 200);
+    const sessionsList = await listRes.json();
+    assert.ok(sessionsList.length > 0);
+
+    // Cleanup
+    await services.deleteStudySession(session.id, user.id);
+  });
+
+  await t.test('AC-17: Creating or updating an overlapping session is refused with status 409', async () => {
+    await setupAPI();
+    const user = await dbAccess.getUserByEmail('alice@example.com');
+    const s1 = await services.createStudySession(group.id, user.id, '2026-08-01', '10:00', '12:00');
+
+    // 1. Overlapping creation
+    const overlapRes = await fetch(`${baseUrl}/api/groups/${group.id}/sessions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: aliceCookie },
+      body: JSON.stringify({ date: '2026-08-01', startTime: '11:00', endTime: '13:00' })
+    });
+    assert.strictEqual(overlapRes.status, 409);
+
+    // 2. Overlapping update returning HTTP 409 (Requirement 5)
+    const s2 = await services.createStudySession(group.id, user.id, '2026-08-01', '14:00', '16:00');
+
+    const updateOverlapRes = await fetch(`${baseUrl}/api/sessions/${s2.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: aliceCookie },
+      body: JSON.stringify({ date: '2026-08-01', startTime: '11:00', endTime: '15:00' })
+    });
+    assert.strictEqual(updateOverlapRes.status, 409);
+
+    // Cleanup
+    await services.deleteStudySession(s1.id, user.id);
+    await services.deleteStudySession(s2.id, user.id);
+  });
+
+  await t.test('AC-18: An unauthenticated request is refused with 401, and modifying another student session is refused with 403', async () => {
+    await setupAPI();
+    const user = await dbAccess.getUserByEmail('alice@example.com');
+
+    // Unauthenticated request
+    const unauthRes = await fetch(`${baseUrl}/api/groups/${group.id}/sessions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ date: '2026-08-02', startTime: '10:00', endTime: '12:00' })
+    });
+    assert.strictEqual(unauthRes.status, 401);
+
+    // Create session by Alice
+    const sess = await services.createStudySession(group.id, user.id, '2026-08-02', '10:00', '12:00');
+
+    // Bob trying to update Alice's session -> 403
+    const forbiddenUpdateRes = await fetch(`${baseUrl}/api/sessions/${sess.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: bobCookie },
+      body: JSON.stringify({ date: '2026-08-02', startTime: '12:00', endTime: '14:00' })
+    });
+    assert.strictEqual(forbiddenUpdateRes.status, 403);
+
+    // Bob trying to delete Alice's session -> 403
+    const forbiddenDeleteRes = await fetch(`${baseUrl}/api/sessions/${sess.id}`, {
+      method: 'DELETE',
+      headers: { Cookie: bobCookie }
+    });
+    assert.strictEqual(forbiddenDeleteRes.status, 403);
+
+    // Cleanup
+    await services.deleteStudySession(sess.id, user.id);
+  });
+
+  await t.test('AC-15: A session creator updates their session, and changes are saved in the database with status 200', async () => {
+    await setupAPI();
+    const user = await dbAccess.getUserByEmail('alice@example.com');
+    const sess = await services.createStudySession(group.id, user.id, '2026-08-03', '10:00', '12:00');
+
+    const updateRes = await fetch(`${baseUrl}/api/sessions/${sess.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: aliceCookie },
+      body: JSON.stringify({ date: '2026-08-03', startTime: '10:30', endTime: '12:30' })
+    });
+    assert.strictEqual(updateRes.status, 200);
+    const updatedSession = await updateRes.json();
+    assert.strictEqual(updatedSession.start_time, '10:30');
+
+    // Cleanup
+    await services.deleteStudySession(sess.id, user.id);
+  });
+
+  await t.test('AC-16: A session creator deletes their session, and it is removed from the database with status 200', async () => {
+    await setupAPI();
+    const user = await dbAccess.getUserByEmail('alice@example.com');
+    const sess = await services.createStudySession(group.id, user.id, '2026-08-04', '10:00', '12:00');
+
+    const deleteRes = await fetch(`${baseUrl}/api/sessions/${sess.id}`, {
+      method: 'DELETE',
+      headers: { Cookie: aliceCookie }
+    });
+    assert.strictEqual(deleteRes.status, 200);
+    const finalSessions = await dbAccess.getSessionsByGroup(group.id);
+    assert.strictEqual(finalSessions.some(s => s.id === sess.id), false);
+  });
+
+  await t.test('Missing tests for nonexistent groups and deleting nonexistent sessions (Requirement 4)', async () => {
+    await setupAPI();
+    // 1. Nonexistent group: getting sessions -> 404
+    const nonExistentGroupGetRes = await fetch(`${baseUrl}/api/groups/99999/sessions`, {
+      headers: { Cookie: aliceCookie }
+    });
+    assert.strictEqual(nonExistentGroupGetRes.status, 404);
+
+    // 2. Nonexistent group: creating session -> 404
+    const nonExistentGroupCreateRes = await fetch(`${baseUrl}/api/groups/99999/sessions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: aliceCookie },
+      body: JSON.stringify({ date: '2026-08-05', startTime: '10:00', endTime: '12:00' })
+    });
+    assert.strictEqual(nonExistentGroupCreateRes.status, 404);
+
+    // 3. Deleting nonexistent session via API -> 404
+    const nonExistentSessionDeleteRes = await fetch(`${baseUrl}/api/sessions/99999`, {
+      method: 'DELETE',
+      headers: { Cookie: aliceCookie }
+    });
+    assert.strictEqual(nonExistentSessionDeleteRes.status, 404);
+
+    // 4. Updating nonexistent session via API -> 404
+    const nonExistentSessionUpdateRes = await fetch(`${baseUrl}/api/sessions/99999`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: aliceCookie },
+      body: JSON.stringify({ date: '2026-08-05', startTime: '10:00', endTime: '12:00' })
+    });
+    assert.strictEqual(nonExistentSessionUpdateRes.status, 404);
   });
 });

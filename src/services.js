@@ -57,12 +57,23 @@ class SessionConflictError extends Error {
   }
 }
 
+class ForbiddenError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'ForbiddenError';
+  }
+}
+
 async function createStudySession(groupId, creatorId, date, startTime, endTime) {
   if (!groupId || !creatorId || !date || !startTime || !endTime) {
     throw new Error('Group ID, creator ID, date, start time, and end time are required');
   }
   if (startTime >= endTime) {
     throw new Error('Start time must be before end time');
+  }
+  const group = await dbAccess.getGroupById(groupId);
+  if (!group) {
+    throw new Error('Group not found');
   }
   const existingSessions = await dbAccess.getSessionsByGroupAndDate(groupId, date);
   for (const session of existingSessions) {
@@ -74,12 +85,19 @@ async function createStudySession(groupId, creatorId, date, startTime, endTime) 
 }
 
 async function getStudySessions(groupId) {
+  if (!groupId) {
+    throw new Error('Group ID is required');
+  }
+  const group = await dbAccess.getGroupById(groupId);
+  if (!group) {
+    throw new Error('Group not found');
+  }
   return await dbAccess.getSessionsByGroup(groupId);
 }
 
-async function updateStudySession(sessionId, date, startTime, endTime) {
-  if (!sessionId || !date || !startTime || !endTime) {
-    throw new Error('Session ID, date, start time, and end time are required');
+async function updateStudySession(sessionId, date, startTime, endTime, userId) {
+  if (!sessionId || !date || !startTime || !endTime || userId === undefined) {
+    throw new Error('Session ID, date, start time, end time, and user ID are required');
   }
   if (startTime >= endTime) {
     throw new Error('Start time must be before end time');
@@ -87,6 +105,9 @@ async function updateStudySession(sessionId, date, startTime, endTime) {
   const session = await dbAccess.getSessionById(sessionId);
   if (!session) {
     throw new Error('Session not found');
+  }
+  if (session.creator_id !== userId) {
+    throw new ForbiddenError('Unauthorized to update this session');
   }
   const existingSessions = await dbAccess.getSessionsByGroupAndDate(session.group_id, date);
   for (const existing of existingSessions) {
@@ -97,7 +118,17 @@ async function updateStudySession(sessionId, date, startTime, endTime) {
   return await dbAccess.updateSession(sessionId, date, startTime, endTime);
 }
 
-async function deleteStudySession(sessionId) {
+async function deleteStudySession(sessionId, userId) {
+  if (!sessionId || userId === undefined) {
+    throw new Error('Session ID and user ID are required');
+  }
+  const session = await dbAccess.getSessionById(sessionId);
+  if (!session) {
+    throw new Error('Session not found');
+  }
+  if (session.creator_id !== userId) {
+    throw new ForbiddenError('Unauthorized to delete this session');
+  }
   return await dbAccess.deleteSession(sessionId);
 }
 
@@ -109,6 +140,7 @@ module.exports = {
   getStudyGroups,
   addNewGroup,
   SessionConflictError,
+  ForbiddenError,
   createStudySession,
   getStudySessions,
   updateStudySession,
