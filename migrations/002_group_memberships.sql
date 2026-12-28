@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS group_memberships (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  group_id INTEGER NOT NULL,
+  UNIQUE(user_id, group_id),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (group_id) REFERENCES study_groups(id) ON DELETE CASCADE
+);

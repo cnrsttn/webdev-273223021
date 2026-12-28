@@ -46,6 +46,17 @@ function initDb() {
           FOREIGN KEY (group_id) REFERENCES study_groups(id) ON DELETE CASCADE,
           FOREIGN KEY (creator_id) REFERENCES users(id) ON DELETE CASCADE
         )
+      `);
+
+      database.run(`
+        CREATE TABLE IF NOT EXISTS group_memberships (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL,
+          group_id INTEGER NOT NULL,
+          UNIQUE(user_id, group_id),
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+          FOREIGN KEY (group_id) REFERENCES study_groups(id) ON DELETE CASCADE
+        )
       `, (err) => {
         if (err) return reject(err);
         database.get(`SELECT COUNT(*) as count FROM study_groups`, (err, row) => {
@@ -222,6 +233,71 @@ function deleteSession(id) {
   });
 }
 
+function createMembership(userId, groupId) {
+  return new Promise((resolve, reject) => {
+    getDb().run(
+      `INSERT INTO group_memberships (user_id, group_id) VALUES (?, ?)`,
+      [userId, groupId],
+      function (err) {
+        if (err) return reject(err);
+        resolve({ id: this.lastID, user_id: userId, group_id: groupId });
+      }
+    );
+  });
+}
+
+function deleteMembership(userId, groupId) {
+  return new Promise((resolve, reject) => {
+    getDb().run(
+      `DELETE FROM group_memberships WHERE user_id = ? AND group_id = ?`,
+      [userId, groupId],
+      function (err) {
+        if (err) return reject(err);
+        resolve(this.changes > 0);
+      }
+    );
+  });
+}
+
+function getMembership(userId, groupId) {
+  return new Promise((resolve, reject) => {
+    getDb().get(
+      `SELECT * FROM group_memberships WHERE user_id = ? AND group_id = ?`,
+      [userId, groupId],
+      (err, row) => {
+        if (err) return reject(err);
+        resolve(row || null);
+      }
+    );
+  });
+}
+
+function getMembershipsByGroup(groupId) {
+  return new Promise((resolve, reject) => {
+    getDb().all(
+      `SELECT * FROM group_memberships WHERE group_id = ?`,
+      [groupId],
+      (err, rows) => {
+        if (err) return reject(err);
+        resolve(rows || []);
+      }
+    );
+  });
+}
+
+function searchGroupsBySubject(subject) {
+  return new Promise((resolve, reject) => {
+    getDb().all(
+      `SELECT * FROM study_groups WHERE LOWER(subject) LIKE LOWER(?)`,
+      [`%${subject}%`],
+      (err, rows) => {
+        if (err) return reject(err);
+        resolve(rows || []);
+      }
+    );
+  });
+}
+
 module.exports = {
   getDb,
   initDb,
@@ -238,5 +314,10 @@ module.exports = {
   getSessionsByGroup,
   getSessionsByGroupAndDate,
   updateSession,
-  deleteSession
+  deleteSession,
+  createMembership,
+  deleteMembership,
+  getMembership,
+  getMembershipsByGroup,
+  searchGroupsBySubject
 };

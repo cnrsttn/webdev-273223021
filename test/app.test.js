@@ -530,4 +530,43 @@ test('Study Groups Application Tests', async (t) => {
     });
     assert.strictEqual(nonExistentSessionUpdateRes.status, 404);
   });
+
+  await t.test('Database operations for group_memberships and searchGroupsBySubject', async () => {
+    const groups = await dbAccess.getAllGroups();
+    const group = groups[0];
+    const user = await dbAccess.getUserByEmail('alice@example.com');
+
+    // Create membership
+    const membership = await dbAccess.createMembership(user.id, group.id);
+    assert.ok(membership.id);
+    assert.strictEqual(membership.user_id, user.id);
+    assert.strictEqual(membership.group_id, group.id);
+
+    // Get membership
+    const fetched = await dbAccess.getMembership(user.id, group.id);
+    assert.notStrictEqual(fetched, null);
+
+    // Get memberships by group
+    const memberships = await dbAccess.getMembershipsByGroup(group.id);
+    assert.ok(memberships.some(m => m.user_id === user.id));
+
+    // Duplicate membership should reject (UNIQUE constraint)
+    await assert.rejects(async () => {
+      await dbAccess.createMembership(user.id, group.id);
+    });
+
+    // Search groups by subject (case-insensitive)
+    const matches = await dbAccess.searchGroupsBySubject('math');
+    assert.ok(matches.length > 0);
+    assert.strictEqual(matches[0].subject, 'Mathematics');
+
+    const matchesCase = await dbAccess.searchGroupsBySubject('MATHEMATICS');
+    assert.ok(matchesCase.length > 0);
+
+    // Delete membership
+    const deleted = await dbAccess.deleteMembership(user.id, group.id);
+    assert.strictEqual(deleted, true);
+    const deletedFetch = await dbAccess.getMembership(user.id, group.id);
+    assert.strictEqual(deletedFetch, null);
+  });
 });
