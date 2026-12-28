@@ -266,6 +266,47 @@ async function deleteStudySession(sessionId, userId) {
   return await dbAccess.deleteSession(sessionId);
 }
 
+async function createAuthSession(userId) {
+  if (userId === undefined || userId === null) {
+    throw new Error('User ID is required');
+  }
+  const user = await dbAccess.getUserById(userId);
+  if (!user) {
+    throw new Error('User not found');
+  }
+  const token = crypto.randomBytes(32).toString('hex');
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  const now = new Date();
+  const createdAt = now.toISOString();
+  const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
+  await dbAccess.createAuthSession(tokenHash, userId, createdAt, expiresAt);
+  return token;
+}
+
+async function getUserByToken(token) {
+  if (!token || typeof token !== 'string') {
+    return null;
+  }
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  const session = await dbAccess.getAuthSessionByHash(tokenHash);
+  if (!session) {
+    return null;
+  }
+  if (new Date(session.expires_at) < new Date()) {
+    await dbAccess.deleteAuthSession(tokenHash);
+    return null;
+  }
+  return await dbAccess.getUserById(session.user_id);
+}
+
+async function revokeAuthSession(token) {
+  if (!token || typeof token !== 'string') {
+    return;
+  }
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  await dbAccess.deleteAuthSession(tokenHash);
+}
+
 module.exports = {
   hashPassword,
   verifyPassword,
@@ -283,5 +324,8 @@ module.exports = {
   joinStudyGroup,
   leaveStudyGroup,
   getStudyGroupRecommendations,
-  getFallbackRecommendations
+  getFallbackRecommendations,
+  createAuthSession,
+  getUserByToken,
+  revokeAuthSession
 };

@@ -3,6 +3,7 @@ const assert = require('node:assert');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('crypto');
 const { createApp } = require('../src/app');
 const dbAccess = require('../src/db');
 const services = require('../src/services');
@@ -57,6 +58,13 @@ test('Study Groups Application Tests', async (t) => {
     const data = await res.json();
     assert.strictEqual(data.success, true);
     assert.strictEqual(data.user.email, 'alice@example.com');
+  });
+
+  await t.test('Authentication session creation and token resolution', async () => {
+    const user = await services.registerUser('googleuser@example.com', 'pwd', 'Google User');
+    const token = await services.createAuthSession(user.id);
+    const resolved = await services.getUserByToken(token);
+    assert.strictEqual(resolved.email, 'googleuser@example.com');
   });
 
   await t.test('GET /api/me returns only authenticated user id and email with no sensitive info', async () => {
@@ -1027,5 +1035,155 @@ test('Study Groups Application Tests', async (t) => {
     // Restore env
     process.env.GEMINI_API_KEY = origKey;
     delete app.locals.modelClient;
+  });
+
+  await t.test('MCP Server Authentication and Authorization tests', async () => {
+    // 1. Service layer unit tests for auth functions (to maintain 100% coverage)
+    const userReg = await services.registerUser('authuser@example.com', 'pass123', 'AuthUser');
+    const token = await services.createAuthSession(userReg.id);
+    assert.ok(token);
+
+    const resolvedUser = await services.getUserByToken(token);
+    assert.strictEqual(resolvedUser.id, userReg.id);
+
+    // Invalid / missing token
+    assert.strictEqual(await services.getUserByToken('nonexistenttoken'), null);
+    assert.strictEqual(await services.getUserByToken(null), null);
+    assert.strictEqual(await services.getUserByToken(123), null);
+
+    // Revocation / logout
+    await services.revokeAuthSession(token);
+    assert.strictEqual(await services.getUserByToken(token), null);
+    await services.revokeAuthSession(null);
+    await services.revokeAuthSession(123);
+
+    // Expired token test
+    const token2 = await services.createAuthSession(userReg.id);
+    const token2Hash = crypto.createHash('sha256').update(token2).digest('hex');
+    await new Promise((resolve, reject) => {
+      dbAccess.getDb().run(
+        `UPDATE auth_sessions SET expires_at = ? WHERE token_hash = ?`,
+        ['2000-01-01T00:00:00.000Z', token2Hash],
+        (err) => err ? reject(err) : resolve()
+      );
+    });
+    assert.strictEqual(await services.getUserByToken(token2), null);
+
+    // Service error cases for createAuthSession
+    await assert.rejects(async () => {
+      await services.createAuthSession(undefined);
+    }, /User ID is required/);
+
+    await assert.rejects(async () => {
+      await services.createAuthSession(999999);
+    }, /User not found/);
+
+    // 2. MCP subprocess integration tests
+    const validToken = await services.createAuthSession(userReg.id);
+    const { spawn } = require('node:child_process');
+
+    async function runMcpTool(envToken, toolName, args) {
+      return new Promise((resolve) => {
+        const child = spawn('node', [path.join(__dirname, '../mcp-server/server.js')], {
+          env: { ...process.env, MCP_AUTH_TOKEN: envToken },
+          stdio: ['pipe', 'pipe', 'pipe']
+        });
+        let output = '';
+        child.stdout.on('data', (chunk) => { output += chunk; });
+        child.on('exit', () => {
+          try {
+            const lines = output.trim().split('\n').filter(Boolean);
+            const replies = lines.map(l => JSON.parse(l));
+            resolve(replies);
+          } catch {
+            resolve([]);
+          }
+        });
+        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: toolName, arguments: args } }) + '\n');
+        child.stdin.end();
+      });
+    }
+
+    // Test valid auth create_group
+    const createReplies = await runMcpTool(validToken, 'create_group', { name: 'MCP Group', subject: 'MCP', description: 'Test' });
+    const createResult = createReplies.find(r => r.id === 1);
+    assert.ok(createResult);
+    assert.strictEqual(createResult.result.isError, false);
+
+    // Test missing auth create_group
+    const missingAuthReplies = await runMcpTool('', 'create_group', { name: 'MCP Group 2', subject: 'MCP', description: 'Test' });
+    const missingAuthResult = missingAuthReplies.find(r => r.id === 1);
+    assert.ok(missingAuthResult);
+    assert.strictEqual(missingAuthResult.result.isError, true);
+
+    // Test invalid auth create_group
+    const invalidAuthReplies = await runMcpTool('badtoken', 'create_group', { name: 'MCP Group 3', subject: 'MCP', description: 'Test' });
+    const invalidAuthResult = invalidAuthReplies.find(r => r.id === 1);
+    assert.ok(invalidAuthResult);
+    assert.strictEqual(invalidAuthResult.result.isError, true);
+
+    // Test list_groups without token (everyone can call)
+    const listReplies = await runMcpTool('', 'list_groups', {});
+    const listResult = listReplies.find(r => r.id === 1);
+    assert.ok(listResult);
+    assert.strictEqual(listResult.result.isError, false);
+
+    // 3. MCP join_group integration tests (valid, missing, invalid, expired, revoked tokens & db unchanged verification)
+    const allGroups = await dbAccess.getAllGroups();
+    const targetGroup = allGroups[0];
+    const membershipsBeforeUnauthorized = await dbAccess.getMembershipsByGroup(targetGroup.id);
+
+    // Valid join_group
+    const joinUser = await services.registerUser('joinuser@example.com', 'pass123', 'JoinUser');
+    const joinValidToken = await services.createAuthSession(joinUser.id);
+    const joinValidReplies = await runMcpTool(joinValidToken, 'join_group', { group_id: targetGroup.id });
+    const joinValidResult = joinValidReplies.find(r => r.id === 1);
+    assert.ok(joinValidResult);
+    assert.strictEqual(joinValidResult.result.isError, false);
+
+    // Missing token join_group (database unchanged)
+    const joinMissingReplies = await runMcpTool('', 'join_group', { group_id: targetGroup.id });
+    const joinMissingResult = joinMissingReplies.find(r => r.id === 1);
+    assert.ok(joinMissingResult);
+    assert.strictEqual(joinMissingResult.result.isError, true);
+    const membershipsAfterMissing = await dbAccess.getMembershipsByGroup(targetGroup.id);
+    assert.strictEqual(membershipsAfterMissing.length, membershipsBeforeUnauthorized.length + 1); // only valid join added 1
+
+    // Invalid token join_group (database unchanged)
+    const joinInvalidReplies = await runMcpTool('invalidtoken123', 'join_group', { group_id: targetGroup.id });
+    const joinInvalidResult = joinInvalidReplies.find(r => r.id === 1);
+    assert.ok(joinInvalidResult);
+    assert.strictEqual(joinInvalidResult.result.isError, true);
+    const membershipsAfterInvalid = await dbAccess.getMembershipsByGroup(targetGroup.id);
+    assert.strictEqual(membershipsAfterInvalid.length, membershipsBeforeUnauthorized.length + 1);
+
+    // Expired token join_group (database unchanged)
+    const expiredUser = await services.registerUser('expireduser@example.com', 'pass123', 'ExpiredUser');
+    const expiredToken = await services.createAuthSession(expiredUser.id);
+    const expiredTokenHash = crypto.createHash('sha256').update(expiredToken).digest('hex');
+    await new Promise((resolve, reject) => {
+      dbAccess.getDb().run(
+        `UPDATE auth_sessions SET expires_at = ? WHERE token_hash = ?`,
+        ['2000-01-01T00:00:00.000Z', expiredTokenHash],
+        (err) => err ? reject(err) : resolve()
+      );
+    });
+    const joinExpiredReplies = await runMcpTool(expiredToken, 'join_group', { group_id: targetGroup.id });
+    const joinExpiredResult = joinExpiredReplies.find(r => r.id === 1);
+    assert.ok(joinExpiredResult);
+    assert.strictEqual(joinExpiredResult.result.isError, true);
+    const membershipsAfterExpired = await dbAccess.getMembershipsByGroup(targetGroup.id);
+    assert.strictEqual(membershipsAfterExpired.length, membershipsBeforeUnauthorized.length + 1);
+
+    // Revoked token join_group (database unchanged)
+    const revokedUser = await services.registerUser('revokeduser@example.com', 'pass123', 'RevokedUser');
+    const revokedToken = await services.createAuthSession(revokedUser.id);
+    await services.revokeAuthSession(revokedToken);
+    const joinRevokedReplies = await runMcpTool(revokedToken, 'join_group', { group_id: targetGroup.id });
+    const joinRevokedResult = joinRevokedReplies.find(r => r.id === 1);
+    assert.ok(joinRevokedResult);
+    assert.strictEqual(joinRevokedResult.result.isError, true);
+    const membershipsAfterRevoked = await dbAccess.getMembershipsByGroup(targetGroup.id);
+    assert.strictEqual(membershipsAfterRevoked.length, membershipsBeforeUnauthorized.length + 1);
   });
 });

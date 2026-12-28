@@ -57,6 +57,16 @@ function initDb() {
           FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
           FOREIGN KEY (group_id) REFERENCES study_groups(id) ON DELETE CASCADE
         )
+      `);
+
+      database.run(`
+        CREATE TABLE IF NOT EXISTS auth_sessions (
+          token_hash TEXT PRIMARY KEY,
+          user_id INTEGER NOT NULL,
+          created_at TEXT NOT NULL,
+          expires_at TEXT NOT NULL,
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
       `, (err) => {
         if (err) return reject(err);
         database.get(`SELECT COUNT(*) as count FROM study_groups`, (err, row) => {
@@ -311,6 +321,45 @@ function searchGroupsBySubject(subject) {
   });
 }
 
+function createAuthSession(tokenHash, userId, createdAt, expiresAt) {
+  return new Promise((resolve, reject) => {
+    getDb().run(
+      `INSERT INTO auth_sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)`,
+      [tokenHash, userId, createdAt, expiresAt],
+      function (err) {
+        if (err) return reject(err);
+        resolve({ token_hash: tokenHash, user_id: userId, created_at: createdAt, expires_at: expiresAt });
+      }
+    );
+  });
+}
+
+function getAuthSessionByHash(tokenHash) {
+  return new Promise((resolve, reject) => {
+    getDb().get(
+      `SELECT * FROM auth_sessions WHERE token_hash = ?`,
+      [tokenHash],
+      (err, row) => {
+        if (err) return reject(err);
+        resolve(row || null);
+      }
+    );
+  });
+}
+
+function deleteAuthSession(tokenHash) {
+  return new Promise((resolve, reject) => {
+    getDb().run(
+      `DELETE FROM auth_sessions WHERE token_hash = ?`,
+      [tokenHash],
+      function (err) {
+        if (err) return reject(err);
+        resolve(this.changes > 0);
+      }
+    );
+  });
+}
+
 module.exports = {
   getDb,
   initDb,
@@ -333,5 +382,8 @@ module.exports = {
   getMembership,
   getMembershipsByGroup,
   getMembershipsByUser,
-  searchGroupsBySubject
+  searchGroupsBySubject,
+  createAuthSession,
+  getAuthSessionByHash,
+  deleteAuthSession
 };

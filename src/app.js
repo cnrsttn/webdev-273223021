@@ -10,21 +10,18 @@ function createApp() {
   app.use(express.urlencoded({ extended: true }));
   app.use(express.static(path.join(__dirname, '../public')));
 
-  // Simple in-memory session store for slice 1
-  const sessions = new Map();
-
-  function getSessionUser(req) {
+  async function getSessionUser(req) {
     const cookieHeader = req.headers.cookie;
     if (!cookieHeader) return null;
     const cookies = cookieHeader.split(';').map(c => c.trim());
     const sessionCookie = cookies.find(c => c.startsWith('sessionId='));
     if (!sessionCookie) return null;
     const sessionId = sessionCookie.split('=')[1];
-    return sessions.get(sessionId) || null;
+    return await services.getUserByToken(sessionId);
   }
 
-  app.get('/', (req, res) => {
-    const user = getSessionUser(req);
+  app.get('/', async (req, res) => {
+    const user = await getSessionUser(req);
     if (user) {
       res.redirect('/groups');
     } else {
@@ -32,16 +29,16 @@ function createApp() {
     }
   });
 
-  app.get('/login', (req, res) => {
-    const user = getSessionUser(req);
+  app.get('/login', async (req, res) => {
+    const user = await getSessionUser(req);
     if (user) {
       return res.redirect('/groups');
     }
     res.sendFile(path.join(__dirname, '../public/login.html'));
   });
 
-  app.get('/groups', (req, res) => {
-    const user = getSessionUser(req);
+  app.get('/groups', async (req, res) => {
+    const user = await getSessionUser(req);
     if (!user) {
       // AC-10: A visitor who opens /groups without signing in is redirected to /login.
       return res.redirect('/login');
@@ -63,31 +60,30 @@ function createApp() {
     try {
       const { email, password } = req.body;
       const user = await services.authenticateUser(email, password);
-      const sessionId = crypto.randomUUID();
-      sessions.set(sessionId, user);
-      res.setHeader('Set-Cookie', `sessionId=${sessionId}; Path=/; HttpOnly`);
+      const token = await services.createAuthSession(user.id);
+      res.setHeader('Set-Cookie', `sessionId=${token}; Path=/; HttpOnly`);
       res.json({ success: true, user });
     } catch (err) {
       res.status(401).json({ error: err.message });
     }
   });
 
-  app.get('/api/me', (req, res) => {
-    const user = getSessionUser(req);
+  app.get('/api/me', async (req, res) => {
+    const user = await getSessionUser(req);
     if (!user) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
     res.json({ id: user.id, email: user.email });
   });
 
-  app.post('/api/logout', (req, res) => {
+  app.post('/api/logout', async (req, res) => {
     const cookieHeader = req.headers.cookie;
     if (cookieHeader) {
       const cookies = cookieHeader.split(';').map(c => c.trim());
       const sessionCookie = cookies.find(c => c.startsWith('sessionId='));
       if (sessionCookie) {
-        const sessionId = sessionCookie.split('=')[1];
-        sessions.delete(sessionId);
+        const token = sessionCookie.split('=')[1];
+        await services.revokeAuthSession(token);
       }
     }
     res.setHeader('Set-Cookie', 'sessionId=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT');
@@ -95,7 +91,7 @@ function createApp() {
   });
 
   app.get('/api/groups', async (req, res) => {
-    const user = getSessionUser(req);
+    const user = await getSessionUser(req);
     if (!user) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
@@ -109,7 +105,7 @@ function createApp() {
   });
 
   async function handleRecommendations(req, res, subject) {
-    const user = getSessionUser(req);
+    const user = await getSessionUser(req);
     if (!user) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
@@ -136,7 +132,7 @@ function createApp() {
   });
 
   app.post('/api/groups', async (req, res) => {
-    const user = getSessionUser(req);
+    const user = await getSessionUser(req);
     if (!user) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
@@ -150,7 +146,7 @@ function createApp() {
   });
 
   app.post('/api/groups/:groupId/join', async (req, res) => {
-    const user = getSessionUser(req);
+    const user = await getSessionUser(req);
     if (!user) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
@@ -170,7 +166,7 @@ function createApp() {
   });
 
   app.delete('/api/groups/:groupId/leave', async (req, res) => {
-    const user = getSessionUser(req);
+    const user = await getSessionUser(req);
     if (!user) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
@@ -187,7 +183,7 @@ function createApp() {
   });
 
   app.get('/api/groups/:groupId/sessions', async (req, res) => {
-    const user = getSessionUser(req);
+    const user = await getSessionUser(req);
     if (!user) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
@@ -203,7 +199,7 @@ function createApp() {
   });
 
   app.post('/api/groups/:groupId/sessions', async (req, res) => {
-    const user = getSessionUser(req);
+    const user = await getSessionUser(req);
     if (!user) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
@@ -229,7 +225,7 @@ function createApp() {
   });
 
   app.put('/api/sessions/:sessionId', async (req, res) => {
-    const user = getSessionUser(req);
+    const user = await getSessionUser(req);
     if (!user) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
@@ -258,7 +254,7 @@ function createApp() {
   });
 
   app.delete('/api/sessions/:sessionId', async (req, res) => {
-    const user = getSessionUser(req);
+    const user = await getSessionUser(req);
     if (!user) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
