@@ -100,10 +100,62 @@ function createApp() {
       return res.status(401).json({ error: 'Unauthorized' });
     }
     try {
-      const groups = await services.getStudyGroups();
+      const subject = req.query.subject;
+      const groups = await services.getStudyGroups(subject);
       res.json(groups);
     } catch (err) {
       res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/groups', async (req, res) => {
+    const user = getSessionUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    try {
+      const { name, subject, description } = req.body;
+      const group = await services.addNewGroup(name, subject, description, user.id);
+      res.status(201).json(group);
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/groups/:groupId/join', async (req, res) => {
+    const user = getSessionUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    try {
+      const groupId = Number(req.params.groupId);
+      const membership = await services.joinStudyGroup(groupId, user.id);
+      res.status(201).json(membership);
+    } catch (err) {
+      if (err.name === 'MembershipConflictError' || err.message.includes('Already a member')) {
+        return res.status(409).json({ error: err.message });
+      }
+      if (err.message === 'Group not found') {
+        return res.status(404).json({ error: err.message });
+      }
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.delete('/api/groups/:groupId/leave', async (req, res) => {
+    const user = getSessionUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    try {
+      const groupId = Number(req.params.groupId);
+      await services.leaveStudyGroup(groupId, user.id);
+      res.json({ success: true });
+    } catch (err) {
+      if (err.message === 'Group not found' || err.message === 'Membership not found') {
+        return res.status(404).json({ error: err.message });
+      }
+      res.status(400).json({ error: err.message });
     }
   });
 

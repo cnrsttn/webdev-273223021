@@ -39,7 +39,10 @@ async function authenticateUser(email, password) {
   return { id: user.id, email: user.email, name: user.name };
 }
 
-async function getStudyGroups() {
+async function getStudyGroups(subject) {
+  if (subject !== undefined && subject !== null && subject !== '') {
+    return await dbAccess.searchGroupsBySubject(subject);
+  }
   return await dbAccess.getAllGroups();
 }
 
@@ -62,6 +65,43 @@ class ForbiddenError extends Error {
     super(message);
     this.name = 'ForbiddenError';
   }
+}
+
+class MembershipConflictError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'MembershipConflictError';
+  }
+}
+
+async function joinStudyGroup(groupId, userId) {
+  if (!groupId || userId === undefined) {
+    throw new Error('Group ID and user ID are required');
+  }
+  const group = await dbAccess.getGroupById(groupId);
+  if (!group) {
+    throw new Error('Group not found');
+  }
+  const existing = await dbAccess.getMembership(userId, groupId);
+  if (existing) {
+    throw new MembershipConflictError('Already a member of this group');
+  }
+  return await dbAccess.createMembership(userId, groupId);
+}
+
+async function leaveStudyGroup(groupId, userId) {
+  if (!groupId || userId === undefined) {
+    throw new Error('Group ID and user ID are required');
+  }
+  const group = await dbAccess.getGroupById(groupId);
+  if (!group) {
+    throw new Error('Group not found');
+  }
+  const existing = await dbAccess.getMembership(userId, groupId);
+  if (!existing) {
+    throw new Error('Membership not found');
+  }
+  return await dbAccess.deleteMembership(userId, groupId);
 }
 
 async function createStudySession(groupId, creatorId, date, startTime, endTime) {
@@ -141,8 +181,11 @@ module.exports = {
   addNewGroup,
   SessionConflictError,
   ForbiddenError,
+  MembershipConflictError,
   createStudySession,
   getStudySessions,
   updateStudySession,
-  deleteStudySession
+  deleteStudySession,
+  joinStudyGroup,
+  leaveStudyGroup
 };

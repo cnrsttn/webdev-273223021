@@ -569,4 +569,162 @@ test('Study Groups Application Tests', async (t) => {
     const deletedFetch = await dbAccess.getMembership(user.id, group.id);
     assert.strictEqual(deletedFetch, null);
   });
+
+  await t.test('AC-4: A signed-in student sees all available study groups', async () => {
+    await setupAPI();
+    const res = await fetch(`${baseUrl}/api/groups`, {
+      headers: { Cookie: aliceCookie }
+    });
+    assert.strictEqual(res.status, 200);
+    const groups = await res.json();
+    assert.ok(groups.length >= 3);
+  });
+
+  await t.test('AC-5: A student creates a group, and it is saved in the database', async () => {
+    await setupAPI();
+    const res = await fetch(`${baseUrl}/api/groups`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: aliceCookie },
+      body: JSON.stringify({ name: 'Biology Study Club', subject: 'Biology', description: 'Cell biology review' })
+    });
+    assert.strictEqual(res.status, 201);
+    const group = await res.json();
+    assert.ok(group.id);
+    assert.strictEqual(group.name, 'Biology Study Club');
+
+    const allGroups = await dbAccess.getAllGroups();
+    assert.ok(allGroups.some(g => g.id === group.id));
+  });
+
+  await t.test('AC-6: A student joins a group, and the membership is saved', async () => {
+    await setupAPI();
+    const groups = await dbAccess.getAllGroups();
+    const targetGroup = groups[0];
+
+    // Join group
+    const joinRes = await fetch(`${baseUrl}/api/groups/${targetGroup.id}/join`, {
+      method: 'POST',
+      headers: { Cookie: aliceCookie }
+    });
+    assert.strictEqual(joinRes.status, 201);
+
+    // Verify membership in database
+    const user = await dbAccess.getUserByEmail('alice@example.com');
+    const membership = await dbAccess.getMembership(user.id, targetGroup.id);
+    assert.notStrictEqual(membership, null);
+
+    // Duplicate join returns 409 and database remains unchanged
+    const membershipsBefore = await dbAccess.getMembershipsByGroup(targetGroup.id);
+    const duplicateRes = await fetch(`${baseUrl}/api/groups/${targetGroup.id}/join`, {
+      method: 'POST',
+      headers: { Cookie: aliceCookie }
+    });
+    assert.strictEqual(duplicateRes.status, 409);
+    const membershipsAfter = await dbAccess.getMembershipsByGroup(targetGroup.id);
+    assert.deepStrictEqual(membershipsAfter, membershipsBefore);
+
+    // Cleanup
+    await dbAccess.deleteMembership(user.id, targetGroup.id);
+  });
+
+  await t.test('AC-7: A student leaves a group, and the membership is removed', async () => {
+    await setupAPI();
+    const groups = await dbAccess.getAllGroups();
+    const targetGroup = groups[0];
+    const user = await dbAccess.getUserByEmail('alice@example.com');
+
+    await dbAccess.createMembership(user.id, targetGroup.id);
+
+    // Leave group
+    const leaveRes = await fetch(`${baseUrl}/api/groups/${targetGroup.id}/leave`, {
+      method: 'DELETE',
+      headers: { Cookie: aliceCookie }
+    });
+    assert.strictEqual(leaveRes.status, 200);
+
+    // Verify membership removed from database
+    const membership = await dbAccess.getMembership(user.id, targetGroup.id);
+    assert.strictEqual(membership, null);
+  });
+
+  await t.test('AC-8: A student searches for a subject and sees matching groups', async () => {
+    await setupAPI();
+    // Search by subject case-insensitively
+    const res = await fetch(`${baseUrl}/api/groups?subject=chemistry`, {
+      headers: { Cookie: aliceCookie }
+    });
+    assert.strictEqual(res.status, 200);
+    const groups = await res.json();
+    assert.ok(groups.length > 0);
+    assert.strictEqual(groups[0].subject, 'Chemistry');
+
+    const resUpper = await fetch(`${baseUrl}/api/groups?subject=COMPUTER SCIENCE`, {
+      headers: { Cookie: aliceCookie }
+    });
+    assert.strictEqual(resUpper.status, 200);
+    const groupsUpper = await resUpper.json();
+    assert.ok(groupsUpper.length > 0);
+    assert.strictEqual(groupsUpper[0].subject, 'Computer Science');
+  });
+
+  await t.test('Service layer unit test coverage for join, leave, search and errors', async () => {
+    const user = await dbAccess.getUserByEmail('alice@example.com');
+    const groups = await dbAccess.getAllGroups();
+    const group = groups[0];
+
+    // Missing parameters for joinStudyGroup & leaveStudyGroup
+    await assert.rejects(async () => {
+      await services.joinStudyGroup(null, user.id);
+    }, /Group ID and user ID are required/);
+
+    await assert.rejects(async () => {
+      await services.joinStudyGroup(group.id, undefined);
+    }, /Group ID and user ID are required/);
+
+    await assert.rejects(async () => {
+      await services.leaveStudyGroup(null, user.id);
+    }, /Group ID and user ID are required/);
+
+    await assert.rejects(async () => {
+      await services.leaveStudyGroup(group.id, undefined);
+    }, /Group ID and user ID are required/);
+
+    // Nonexistent group for join/leave
+    await assert.rejects(async () => {
+      await services.joinStudyGroup(99999, user.id);
+    }, /Group not found/);
+
+    await assert.rejects(async () => {
+      await services.leaveStudyGroup(99999, user.id);
+    }, /Group not found/);
+
+    // Leaving non-existent membership
+    await assert.rejects(async () => {
+      await services.leaveStudyGroup(group.id, user.id);
+    }, /Membership not found/);
+
+    // API 404 for nonexistent group join and leave
+    const join404 = await fetch(`${baseUrl}/api/groups/99999/join`, {
+      method: 'POST',
+      headers: { Cookie: aliceCookie }
+    });
+    assert.strictEqual(join404.status, 404);
+
+    const leave404 = await fetch(`${baseUrl}/api/groups/99999/leave`, {
+      method: 'DELETE',
+      headers: { Cookie: aliceCookie }
+    });
+    assert.strictEqual(leave404.status, 404);
+
+    // API 401 for unauthenticated join and leave
+    const join401 = await fetch(`${baseUrl}/api/groups/${group.id}/join`, {
+      method: 'POST'
+    });
+    assert.strictEqual(join401.status, 401);
+
+    const leave401 = await fetch(`${baseUrl}/api/groups/${group.id}/leave`, {
+      method: 'DELETE'
+    });
+    assert.strictEqual(leave401.status, 401);
+  });
 });
