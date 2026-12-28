@@ -379,31 +379,67 @@ test('Study Groups Application Tests', async (t) => {
     await setupAPI();
     const user = await dbAccess.getUserByEmail('alice@example.com');
 
-    // Unauthenticated request
-    const unauthRes = await fetch(`${baseUrl}/api/groups/${group.id}/sessions`, {
+    // 1. Unauthenticated POST request
+    let dbBefore = await services.getStudySessions(group.id);
+    const unauthPostRes = await fetch(`${baseUrl}/api/groups/${group.id}/sessions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ date: '2026-08-02', startTime: '10:00', endTime: '12:00' })
     });
-    assert.strictEqual(unauthRes.status, 401);
+    assert.strictEqual(unauthPostRes.status, 401);
+    let dbAfter = await services.getStudySessions(group.id);
+    assert.deepStrictEqual(dbAfter, dbBefore);
 
-    // Create session by Alice
+    // 2. Unauthenticated GET request
+    dbBefore = await services.getStudySessions(group.id);
+    const unauthGetRes = await fetch(`${baseUrl}/api/groups/${group.id}/sessions`);
+    assert.strictEqual(unauthGetRes.status, 401);
+    dbAfter = await services.getStudySessions(group.id);
+    assert.deepStrictEqual(dbAfter, dbBefore);
+
+    // Create session by Alice for PUT and DELETE tests
     const sess = await services.createStudySession(group.id, user.id, '2026-08-02', '10:00', '12:00');
 
-    // Bob trying to update Alice's session -> 403
+    // 3. Unauthenticated PUT request
+    dbBefore = await services.getStudySessions(group.id);
+    const unauthPutRes = await fetch(`${baseUrl}/api/sessions/${sess.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ date: '2026-08-02', startTime: '11:00', endTime: '13:00' })
+    });
+    assert.strictEqual(unauthPutRes.status, 401);
+    dbAfter = await services.getStudySessions(group.id);
+    assert.deepStrictEqual(dbAfter, dbBefore);
+
+    // 4. Unauthenticated DELETE request
+    dbBefore = await services.getStudySessions(group.id);
+    const unauthDeleteRes = await fetch(`${baseUrl}/api/sessions/${sess.id}`, {
+      method: 'DELETE'
+    });
+    assert.strictEqual(unauthDeleteRes.status, 401);
+    dbAfter = await services.getStudySessions(group.id);
+    assert.deepStrictEqual(dbAfter, dbBefore);
+
+    // 5. Non-owner PUT request (Bob trying to update Alice's session -> 403)
+    dbBefore = await services.getStudySessions(group.id);
     const forbiddenUpdateRes = await fetch(`${baseUrl}/api/sessions/${sess.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Cookie: bobCookie },
       body: JSON.stringify({ date: '2026-08-02', startTime: '12:00', endTime: '14:00' })
     });
     assert.strictEqual(forbiddenUpdateRes.status, 403);
+    dbAfter = await services.getStudySessions(group.id);
+    assert.deepStrictEqual(dbAfter, dbBefore);
 
-    // Bob trying to delete Alice's session -> 403
+    // 6. Non-owner DELETE request (Bob trying to delete Alice's session -> 403)
+    dbBefore = await services.getStudySessions(group.id);
     const forbiddenDeleteRes = await fetch(`${baseUrl}/api/sessions/${sess.id}`, {
       method: 'DELETE',
       headers: { Cookie: bobCookie }
     });
     assert.strictEqual(forbiddenDeleteRes.status, 403);
+    dbAfter = await services.getStudySessions(group.id);
+    assert.deepStrictEqual(dbAfter, dbBefore);
 
     // Cleanup
     await services.deleteStudySession(sess.id, user.id);
