@@ -137,6 +137,84 @@ test('Slice 1 Tests', async (t) => {
     assert.ok(newG.id);
   });
 
+  await t.test('AC-17 Overlapping study sessions must be refused', async () => {
+    const groups = await dbAccess.getAllGroups();
+    const group1 = groups[0];
+    const group2 = groups[1];
+    const user = await dbAccess.getUserByEmail('alice@example.com');
+
+    // 1. Validate start_time < end_time for creation
+    await assert.rejects(async () => {
+      await services.createStudySession(group1.id, user.id, '2026-07-01', '12:00', '10:00');
+    }, /Start time must be before end time/);
+
+    await assert.rejects(async () => {
+      await services.createStudySession(group1.id, user.id, '2026-07-01', '10:00', '10:00');
+    }, /Start time must be before end time/);
+
+    // Missing parameters creation
+    await assert.rejects(async () => {
+      await services.createStudySession(null, user.id, '2026-07-01', '10:00', '12:00');
+    }, /Group ID, creator ID, date, start time, and end time are required/);
+
+    // Create session 1: 10:00 to 12:00
+    const s1 = await services.createStudySession(group1.id, user.id, '2026-07-01', '10:00', '12:00');
+
+    // 2. Consecutive sessions are allowed (12:00 to 14:00)
+    const s2 = await services.createStudySession(group1.id, user.id, '2026-07-01', '12:00', '14:00');
+    assert.ok(s2.id);
+    await services.deleteStudySession(s2.id);
+
+    // 3. Sessions on different dates or different groups are allowed
+    const sDiffDate = await services.createStudySession(group1.id, user.id, '2026-07-02', '11:00', '13:00');
+    assert.ok(sDiffDate.id);
+    await services.deleteStudySession(sDiffDate.id);
+
+    const sDiffGroup = await services.createStudySession(group2.id, user.id, '2026-07-01', '11:00', '13:00');
+    assert.ok(sDiffGroup.id);
+    await services.deleteStudySession(sDiffGroup.id);
+
+    // 4. Overlapping creation is rejected with SessionConflictError, database unchanged
+    const sessionsBefore = await services.getStudySessions(group1.id);
+    await assert.rejects(async () => {
+      await services.createStudySession(group1.id, user.id, '2026-07-01', '11:00', '13:00');
+    }, (err) => err.name === 'SessionConflictError');
+    const sessionsAfter = await services.getStudySessions(group1.id);
+    assert.deepStrictEqual(sessionsAfter, sessionsBefore);
+
+    // 5. Update validation: start_time < end_time and missing params and non-existent session
+    await assert.rejects(async () => {
+      await services.updateStudySession(s1.id, '2026-07-01', '13:00', '11:00');
+    }, /Start time must be before end time/);
+
+    await assert.rejects(async () => {
+      await services.updateStudySession(null, '2026-07-01', '10:00', '12:00');
+    }, /Session ID, date, start time, and end time are required/);
+
+    await assert.rejects(async () => {
+      await services.updateStudySession(999999, '2026-07-01', '10:00', '12:00');
+    }, /Session not found/);
+
+    // 6. Updating a session does not conflict with itself
+    const updatedSelf = await services.updateStudySession(s1.id, '2026-07-01', '10:30', '12:30');
+    assert.strictEqual(updatedSelf.start_time, '10:30');
+
+    // 7. Overlapping updates are rejected with SessionConflictError and database remains unchanged
+    const s3 = await services.createStudySession(group1.id, user.id, '2026-07-01', '14:00', '16:00');
+    const dbBeforeUpdate = await services.getStudySessions(group1.id);
+
+    await assert.rejects(async () => {
+      await services.updateStudySession(s3.id, '2026-07-01', '12:00', '15:00');
+    }, (err) => err.name === 'SessionConflictError');
+
+    const dbAfterUpdate = await services.getStudySessions(group1.id);
+    assert.deepStrictEqual(dbAfterUpdate, dbBeforeUpdate);
+
+    // Cleanup
+    await services.deleteStudySession(s1.id);
+    await services.deleteStudySession(s3.id);
+  });
+
   await t.test('Database operations for study_sessions', async () => {
     const groups = await dbAccess.getAllGroups();
     const group = groups[0];

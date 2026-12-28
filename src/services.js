@@ -50,11 +50,67 @@ async function addNewGroup(name, subject, description, creatorId) {
   return await dbAccess.createGroup(name, subject, description, creatorId);
 }
 
+class SessionConflictError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'SessionConflictError';
+  }
+}
+
+async function createStudySession(groupId, creatorId, date, startTime, endTime) {
+  if (!groupId || !creatorId || !date || !startTime || !endTime) {
+    throw new Error('Group ID, creator ID, date, start time, and end time are required');
+  }
+  if (startTime >= endTime) {
+    throw new Error('Start time must be before end time');
+  }
+  const existingSessions = await dbAccess.getSessionsByGroupAndDate(groupId, date);
+  for (const session of existingSessions) {
+    if (startTime < session.end_time && endTime > session.start_time) {
+      throw new SessionConflictError('Study sessions for the same group and date must not overlap');
+    }
+  }
+  return await dbAccess.createSession(groupId, creatorId, date, startTime, endTime);
+}
+
+async function getStudySessions(groupId) {
+  return await dbAccess.getSessionsByGroup(groupId);
+}
+
+async function updateStudySession(sessionId, date, startTime, endTime) {
+  if (!sessionId || !date || !startTime || !endTime) {
+    throw new Error('Session ID, date, start time, and end time are required');
+  }
+  if (startTime >= endTime) {
+    throw new Error('Start time must be before end time');
+  }
+  const session = await dbAccess.getSessionById(sessionId);
+  if (!session) {
+    throw new Error('Session not found');
+  }
+  const existingSessions = await dbAccess.getSessionsByGroupAndDate(session.group_id, date);
+  for (const existing of existingSessions) {
+    if (existing.id !== sessionId && startTime < existing.end_time && endTime > existing.start_time) {
+      throw new SessionConflictError('Study sessions for the same group and date must not overlap');
+    }
+  }
+  return await dbAccess.updateSession(sessionId, date, startTime, endTime);
+}
+
+async function deleteStudySession(sessionId) {
+  return await dbAccess.deleteSession(sessionId);
+}
+
 module.exports = {
   hashPassword,
   verifyPassword,
   registerUser,
   authenticateUser,
   getStudyGroups,
-  addNewGroup
+  addNewGroup,
+  SessionConflictError,
+  createStudySession,
+  getStudySessions,
+  updateStudySession,
+  deleteStudySession
 };
