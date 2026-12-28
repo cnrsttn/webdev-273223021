@@ -72,6 +72,14 @@ function createApp() {
     }
   });
 
+  app.get('/api/me', (req, res) => {
+    const user = getSessionUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    res.json({ id: user.id, email: user.email });
+  });
+
   app.post('/api/logout', (req, res) => {
     const cookieHeader = req.headers.cookie;
     if (cookieHeader) {

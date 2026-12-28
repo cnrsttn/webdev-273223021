@@ -59,6 +59,28 @@ test('Study Groups Application Tests', async (t) => {
     assert.strictEqual(data.user.email, 'alice@example.com');
   });
 
+  await t.test('GET /api/me returns only authenticated user id and email with no sensitive info', async () => {
+    const loginRes = await fetch(`${baseUrl}/api/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'alice@example.com', password: 'password123' })
+    });
+    const cookie = loginRes.headers.get('set-cookie');
+
+    const unauthRes = await fetch(`${baseUrl}/api/me`);
+    assert.strictEqual(unauthRes.status, 401);
+
+    const meRes = await fetch(`${baseUrl}/api/me`, {
+      headers: { Cookie: cookie }
+    });
+    assert.strictEqual(meRes.status, 200);
+    const meData = await meRes.json();
+    assert.ok(meData.id);
+    assert.strictEqual(meData.email, 'alice@example.com');
+    assert.strictEqual(meData.name, undefined);
+    assert.strictEqual(meData.password_hash, undefined);
+  });
+
   await t.test('AC-10: A visitor who opens /groups without signing in is redirected to /login', async () => {
     const res = await fetch(`${baseUrl}/groups`, {
       redirect: 'manual'
