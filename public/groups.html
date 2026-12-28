@@ -106,6 +106,18 @@
       </form>
     </div>
 
+    <!-- AI Recommendations Card -->
+    <div class="card">
+      <h3 style="margin-top: 0; color: var(--primary); font-size: 18px; margin-bottom: 12px;">AI Study Group Recommendations</h3>
+      <form class="search-form" onsubmit="getRecommendations(event)" style="margin-bottom: 15px;">
+        <input type="text" id="rec-subject-input" required placeholder="Enter subject for AI recommendations (e.g. Mathematics)...">
+        <button type="submit" class="btn btn-primary">Get Recommendations</button>
+      </form>
+      <div id="rec-container">
+        <div class="sessions-state" style="background: #edf2f7; color: var(--text-muted);">Enter a subject above and click Get Recommendations.</div>
+      </div>
+    </div>
+
     <!-- Search Toolbar -->
     <div class="toolbar">
       <form class="search-form" onsubmit="handleSearch(event)">
@@ -262,6 +274,81 @@
         await loadGroups(currentSearchSubject);
       } catch (err) {
         showAlert('Error leaving group: ' + err.message, 'error');
+      }
+    }
+
+    async function getRecommendations(event) {
+      event.preventDefault();
+      const subject = document.getElementById('rec-subject-input').value.trim();
+      const container = document.getElementById('rec-container');
+
+      if (!subject) {
+        container.innerHTML = '<div class="sessions-state error">Please enter a subject.</div>';
+        return;
+      }
+
+      container.innerHTML = '<div class="sessions-state loading">Fetching recommendations...</div>';
+
+      try {
+        const res = await fetch(`/api/recommendations?subject=${encodeURIComponent(subject)}`);
+        if (!res.ok) {
+          if (res.status === 401) {
+            window.location.href = '/login';
+            return;
+          }
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || 'Failed to fetch recommendations');
+        }
+        const data = await res.json();
+        const recommendations = data.recommendations || [];
+        const source = data.source || 'fallback';
+
+        if (recommendations.length === 0) {
+          container.innerHTML = `
+            <div class="sessions-state empty">
+              <strong>No recommendations found for "${escapeHtml(subject)}".</strong>
+            </div>
+          `;
+          return;
+        }
+
+        const sourceBadge = source === 'ai'
+          ? '<span class="badge" style="background: #d4edda; color: #155724; margin-bottom: 10px;">Source: AI (Gemini)</span>'
+          : '<span class="badge" style="background: #fff3cd; color: #856404; margin-bottom: 10px;">Source: Fallback</span>';
+
+        container.innerHTML = `
+          <div>${sourceBadge}</div>
+          <div style="display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));">
+            ${recommendations.map(r => `
+              <div style="background: #f8fafc; border: 1px solid var(--border); padding: 15px; border-radius: 6px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                  <span class="subject">${escapeHtml(r.subject)}</span>
+                  <span class="badge ${r.is_member ? 'badge-member' : 'badge-not-member'}">${r.is_member ? 'Member' : 'Not a member'}</span>
+                </div>
+                <h4 style="margin: 6px 0; color: var(--primary); font-size: 16px;" id="rec-name-${r.id}"></h4>
+                <p style="margin: 4px 0 8px 0; font-size: 14px;" id="rec-desc-${r.id}"></p>
+                <p style="margin: 0; font-size: 13px; color: var(--text-muted); font-style: italic;" id="rec-exp-${r.id}"></p>
+              </div>
+            `).join('')}
+          </div>
+        `;
+
+        recommendations.forEach(r => {
+          const nameEl = document.getElementById(`rec-name-${r.id}`);
+          const descEl = document.getElementById(`rec-desc-${r.id}`);
+          const expEl = document.getElementById(`rec-exp-${r.id}`);
+          if (nameEl) nameEl.textContent = r.name;
+          if (descEl) descEl.textContent = r.description;
+          if (expEl) expEl.textContent = `Explanation: ${r.explanation}`;
+        });
+
+      } catch (err) {
+        container.innerHTML = `
+          <div class="sessions-state error">
+            <strong>Error fetching recommendations.</strong><br>
+            ${escapeHtml(err.message)}
+          </div>
+        `;
       }
     }
 
