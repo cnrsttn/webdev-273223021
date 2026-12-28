@@ -116,6 +116,7 @@ The route in src/app.js checks the error message "Group not found" to return HTT
 | AC-6 | AC-6 group join test in app.test.js |
 | AC-7 | AC-7 group leave test in app.test.js |
 | AC-8 | AC-8 subject search test in app.test.js |
+| AC-9 | AC-9 AI-powered recommendations test in app.test.js |
 | AC-10 | Login redirect test in app.test.js |
 | AC-11 | Study groups list test in app.test.js |
 | AC-12 | Group deletion test in app.test.js |

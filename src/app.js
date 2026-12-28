@@ -108,6 +108,33 @@ function createApp() {
     }
   });
 
+  async function handleRecommendations(req, res, subject) {
+    const user = getSessionUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    if (!subject || typeof subject !== 'string' || subject.trim() === '') {
+      return res.status(400).json({ error: 'Subject is required' });
+    }
+    try {
+      const result = await services.getStudyGroupRecommendations(subject, user.id, req.app.locals.modelClient);
+      res.json(result);
+    } catch (err) {
+      if (err.message === 'Subject is required') {
+        return res.status(400).json({ error: err.message });
+      }
+      res.status(500).json({ error: err.message });
+    }
+  }
+
+  app.get('/api/recommendations', async (req, res) => {
+    await handleRecommendations(req, res, req.query.subject);
+  });
+
+  app.post('/api/recommendations', async (req, res) => {
+    await handleRecommendations(req, res, req.body?.subject);
+  });
+
   app.post('/api/groups', async (req, res) => {
     const user = getSessionUser(req);
     if (!user) {

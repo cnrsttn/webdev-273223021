@@ -169,6 +169,89 @@ async function updateStudySession(sessionId, date, startTime, endTime, userId) {
   return await dbAccess.updateSession(sessionId, date, startTime, endTime);
 }
 
+const modelService = require('./modelService');
+
+function getFallbackRecommendations(subject, groups) {
+  if (!subject) return [];
+  const query = subject.toLowerCase();
+  const matched = groups.filter(g =>
+    g.subject.toLowerCase().includes(query) ||
+    g.name.toLowerCase().includes(query) ||
+    query.includes(g.subject.toLowerCase())
+  );
+  return matched.map(g => ({
+    id: g.id,
+    explanation: `Matched subject "${g.subject}" based on your search for "${subject}".`
+  }));
+}
+
+async function getStudyGroupRecommendations(subject, userId, modelClient) {
+  if (!subject || typeof subject !== 'string' || subject.trim() === '') {
+    throw new Error('Subject is required');
+  }
+
+  const groups = await dbAccess.getAllGroups();
+  const groupMap = new Map(groups.map(g => [g.id, g]));
+  const groupSummaries = groups.map(g => ({ id: g.id, subject: g.subject }));
+
+  let recommendations = [];
+  let source = 'fallback';
+
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (apiKey) {
+    try {
+      const rawAiRecs = await modelService.fetchGeminiRecommendations(subject, groupSummaries, apiKey, modelClient);
+      const validAiRecs = [];
+      const seenIds = new Set();
+      for (const rec of rawAiRecs) {
+        if (
+          rec &&
+          typeof rec.id === 'number' &&
+          groupMap.has(rec.id) &&
+          !seenIds.has(rec.id) &&
+          typeof rec.explanation === 'string' &&
+          rec.explanation.trim() !== ''
+        ) {
+          seenIds.add(rec.id);
+          const group = groupMap.get(rec.id);
+          const isMember = userId !== undefined && userId !== null ? (await dbAccess.getMembership(userId, group.id)) !== null : false;
+          validAiRecs.push({
+            ...group,
+            is_member: isMember,
+            explanation: rec.explanation
+          });
+        }
+      }
+      if (validAiRecs.length > 0) {
+        recommendations = validAiRecs;
+        source = 'ai';
+      } else {
+        throw new Error('No valid AI recommendations');
+      }
+    } catch (err) {
+      source = 'fallback';
+    }
+  }
+
+  if (source === 'fallback') {
+    const fallbackRaw = getFallbackRecommendations(subject, groups);
+    recommendations = await Promise.all(fallbackRaw.map(async rec => {
+      const group = groupMap.get(rec.id);
+      const isMember = userId !== undefined && userId !== null ? (await dbAccess.getMembership(userId, group.id)) !== null : false;
+      return {
+        ...group,
+        is_member: isMember,
+        explanation: rec.explanation
+      };
+    }));
+  }
+
+  return {
+    recommendations,
+    source
+  };
+}
+
 async function deleteStudySession(sessionId, userId) {
   if (!sessionId || userId === undefined) {
     throw new Error('Session ID and user ID are required');
@@ -198,5 +281,7 @@ module.exports = {
   updateStudySession,
   deleteStudySession,
   joinStudyGroup,
-  leaveStudyGroup
+  leaveStudyGroup,
+  getStudyGroupRecommendations,
+  getFallbackRecommendations
 };

@@ -165,6 +165,51 @@ test('Study Groups Application Tests', async (t) => {
     const groupsFilteredWithoutUser = await services.getStudyGroups('Mathematics');
     assert.ok(groupsFilteredWithoutUser.length > 0);
     assert.strictEqual(groupsFilteredWithoutUser[0].is_member, false);
+
+    // Service layer unit tests for recommendations and fallbacks
+    await assert.rejects(async () => {
+      await services.getStudyGroupRecommendations('', 1);
+    }, /Subject is required/);
+
+    await assert.rejects(async () => {
+      await services.getStudyGroupRecommendations(null, 1);
+    }, /Subject is required/);
+
+    const allGroups = await dbAccess.getAllGroups();
+    const testGroup = allGroups[0];
+
+    const origKey = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEY = 'fake-key';
+
+    // Test with undefined userId
+    const recsUndefinedUser = await services.getStudyGroupRecommendations(testGroup.subject, undefined, async () => ({
+      ok: true,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: JSON.stringify([{ id: testGroup.id, explanation: 'Test explanation' }]) }] } }]
+      })
+    }));
+    assert.strictEqual(recsUndefinedUser.source, 'ai');
+    assert.strictEqual(recsUndefinedUser.recommendations[0].is_member, false);
+
+    // Test with null userId
+    const recsNullUser = await services.getStudyGroupRecommendations(testGroup.subject, null, async () => ({
+      ok: true,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: JSON.stringify([{ id: testGroup.id, explanation: 'Test explanation' }]) }] } }]
+      })
+    }));
+    assert.strictEqual(recsNullUser.source, 'ai');
+    assert.strictEqual(recsNullUser.recommendations[0].is_member, false);
+
+    // Test fallback matching by name or subject
+    process.env.GEMINI_API_KEY = '';
+    const fallbackByName = services.getFallbackRecommendations(testGroup.name, allGroups);
+    assert.ok(fallbackByName.length > 0);
+
+    const fallbackEmpty = services.getFallbackRecommendations('', allGroups);
+    assert.deepStrictEqual(fallbackEmpty, []);
+
+    process.env.GEMINI_API_KEY = origKey;
   });
 
   await t.test('AC-17 & service validation: Overlapping study sessions and userId requirements', async () => {
@@ -755,5 +800,232 @@ test('Study Groups Application Tests', async (t) => {
       method: 'DELETE'
     });
     assert.strictEqual(leave401.status, 401);
+  });
+
+  await t.test('AC-9: AI-powered study group recommendations', async () => {
+    const loginRes = await fetch(`${baseUrl}/api/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'alice@example.com', password: 'password123' })
+    });
+    const cookie = loginRes.headers.get('set-cookie');
+
+    // 1. Unauthenticated request returns 401
+    const unauthRes = await fetch(`${baseUrl}/api/recommendations?subject=Math`);
+    assert.strictEqual(unauthRes.status, 401);
+
+    // 2. Empty subject returns 400
+    const emptyRes = await fetch(`${baseUrl}/api/recommendations?subject=`, {
+      headers: { Cookie: cookie }
+    });
+    assert.strictEqual(emptyRes.status, 400);
+
+    const emptyPostRes = await fetch(`${baseUrl}/api/recommendations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ subject: '   ' })
+    });
+    assert.strictEqual(emptyPostRes.status, 400);
+
+    // Get groups to know IDs
+    const groups = await dbAccess.getAllGroups();
+    const targetGroup = groups[0];
+
+    // 3. AI Success & header verification & duplicate/invalid explanation filtering
+    const origKey = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEY = 'fake-gemini-key';
+    app.locals.modelClient = async (url, options) => {
+      assert.strictEqual(options.headers['x-goog-api-key'], 'fake-gemini-key');
+      return {
+        ok: true,
+        json: async () => ({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { text: JSON.stringify([
+                    { id: targetGroup.id, explanation: 'AI recommended this group.' },
+                    { id: targetGroup.id, explanation: 'Duplicate ID' },
+                    { id: targetGroup.id, explanation: 12345 }, // non-string explanation
+                    { id: targetGroup.id, explanation: '' } // empty string explanation
+                  ]) }
+                ]
+              }
+            }
+          ]
+        })
+      };
+    };
+
+    const aiRes = await fetch(`${baseUrl}/api/recommendations?subject=${encodeURIComponent(targetGroup.subject)}`, {
+      headers: { Cookie: cookie }
+    });
+    assert.strictEqual(aiRes.status, 200);
+    const aiData = await aiRes.json();
+    assert.strictEqual(aiData.source, 'ai');
+    assert.strictEqual(aiData.recommendations.length, 1); // duplicate and invalid explanations filtered out
+    assert.strictEqual(aiData.recommendations[0].id, targetGroup.id);
+    assert.strictEqual(aiData.recommendations[0].explanation, 'AI recommended this group.');
+
+    // 4. Missing API key fallback
+    process.env.GEMINI_API_KEY = '';
+    const missingKeyRes = await fetch(`${baseUrl}/api/recommendations?subject=${encodeURIComponent(targetGroup.subject)}`, {
+      headers: { Cookie: cookie }
+    });
+    assert.strictEqual(missingKeyRes.status, 200);
+    const missingKeyData = await missingKeyRes.json();
+    assert.strictEqual(missingKeyData.source, 'fallback');
+    assert.ok(missingKeyData.recommendations.length > 0);
+
+    // 5. Timeout abort signal verification
+    process.env.GEMINI_API_KEY = 'fake-gemini-key';
+    app.locals.modelClient = async (url, options) => {
+      const signal = options?.signal;
+      if (signal) {
+        if (signal.aborted) {
+          const err = new Error('Aborted');
+          err.name = 'AbortError';
+          throw err;
+        }
+        return new Promise((resolve, reject) => {
+          const timer = setTimeout(() => resolve({ ok: true, json: async () => ({}) }), 10000);
+          signal.addEventListener('abort', () => {
+            clearTimeout(timer);
+            const err = new Error('Aborted');
+            err.name = 'AbortError';
+            reject(err);
+          });
+        });
+      }
+      return { ok: false };
+    };
+    const timeoutRes = await fetch(`${baseUrl}/api/recommendations?subject=${encodeURIComponent(targetGroup.subject)}`, {
+      headers: { Cookie: cookie }
+    });
+    assert.strictEqual(timeoutRes.status, 200);
+    const timeoutData = await timeoutRes.json();
+    assert.strictEqual(timeoutData.source, 'fallback');
+
+    // 6. Rate limiting (429) fallback
+    app.locals.modelClient = async () => ({
+      ok: false,
+      status: 429,
+      text: async () => 'Rate limited'
+    });
+    const rateLimitRes = await fetch(`${baseUrl}/api/recommendations?subject=${encodeURIComponent(targetGroup.subject)}`, {
+      headers: { Cookie: cookie }
+    });
+    assert.strictEqual(rateLimitRes.status, 200);
+    const rateLimitData = await rateLimitRes.json();
+    assert.strictEqual(rateLimitData.source, 'fallback');
+
+    // 7. Provider failure (500) fallback
+    app.locals.modelClient = async () => ({
+      ok: false,
+      status: 500,
+      text: async () => 'Error'
+    });
+    const errorRes = await fetch(`${baseUrl}/api/recommendations?subject=${encodeURIComponent(targetGroup.subject)}`, {
+      headers: { Cookie: cookie }
+    });
+    assert.strictEqual(errorRes.status, 200);
+    const errorData = await errorRes.json();
+    assert.strictEqual(errorData.source, 'fallback');
+
+    // 8. Invalid model output fallback (non-existent group IDs or invalid JSON)
+    app.locals.modelClient = async () => ({
+      ok: true,
+      json: async () => ({
+        candidates: [
+          {
+            content: {
+              parts: [
+                { text: JSON.stringify([{ id: 999999, explanation: 'Fake ID' }]) }
+              ]
+            }
+          }
+        ]
+      })
+    });
+    const invalidRecRes = await fetch(`${baseUrl}/api/recommendations?subject=${encodeURIComponent(targetGroup.subject)}`, {
+      headers: { Cookie: cookie }
+    });
+    assert.strictEqual(invalidRecRes.status, 200);
+    const invalidRecData = await invalidRecRes.json();
+    assert.strictEqual(invalidRecData.source, 'fallback');
+
+    // 9. Edge cases for 100% coverage (null item, non-number id, non-array json, empty text, modelService error, fallback empty subject)
+    app.locals.modelClient = async () => ({
+      ok: true,
+      json: async () => ({
+        candidates: [
+          {
+            content: {
+              parts: [
+                { text: JSON.stringify([null, 'string-item', { id: 'not-a-number' }, { id: null }, { id: targetGroup.id, explanation: 'Valid' }]) }
+              ]
+            }
+          }
+        ]
+      })
+    });
+    const edgeRes = await fetch(`${baseUrl}/api/recommendations?subject=${encodeURIComponent(targetGroup.subject)}`, {
+      headers: { Cookie: cookie }
+    });
+    assert.strictEqual(edgeRes.status, 200);
+    const edgeData = await edgeRes.json();
+    assert.strictEqual(edgeData.source, 'ai');
+    assert.strictEqual(edgeData.recommendations[0].explanation, 'Valid');
+
+    app.locals.modelClient = async () => ({
+      ok: true,
+      json: async () => ({
+        candidates: [
+          {
+            content: {
+              parts: [
+                { text: JSON.stringify({ error: 'not an array' }) }
+              ]
+            }
+          }
+        ]
+      })
+    });
+    const nonArrayRes = await fetch(`${baseUrl}/api/recommendations?subject=${encodeURIComponent(targetGroup.subject)}`, {
+      headers: { Cookie: cookie }
+    });
+    assert.strictEqual(nonArrayRes.status, 200);
+    assert.strictEqual((await nonArrayRes.json()).source, 'fallback');
+
+    app.locals.modelClient = async () => ({
+      ok: true,
+      json: async () => ({
+        candidates: [
+          {
+            content: {
+              parts: [
+                { text: '' }
+              ]
+            }
+          }
+        ]
+      })
+    });
+    const emptyTextRes = await fetch(`${baseUrl}/api/recommendations?subject=${encodeURIComponent(targetGroup.subject)}`, {
+      headers: { Cookie: cookie }
+    });
+    assert.strictEqual(emptyTextRes.status, 200);
+    assert.strictEqual((await emptyTextRes.json()).source, 'fallback');
+
+    const modelService = require('../src/modelService');
+    await assert.rejects(async () => {
+      await modelService.fetchGeminiRecommendations('Math', [], '');
+    }, /Missing GEMINI_API_KEY/);
+
+    assert.deepStrictEqual(services.getFallbackRecommendations('', groups), []);
+
+    // Restore env
+    process.env.GEMINI_API_KEY = origKey;
+    delete app.locals.modelClient;
   });
 });
