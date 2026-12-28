@@ -33,3 +33,47 @@ One entry per agent session, newest at the bottom. Be honest: what went wrong is
 - Checkpoints: Ran npm test (7/7 passed), npm run coverage (88.40% overall, 100% services) and checked the web app in the browser.
 - Went wrong: Gemini was initially stuck on Thinking, so I changed to a faster model. No test failures were found in Slice 1.
 - Changed by hand: Updated SPEC.md, AGENTS.md and USAGE.md.
+
+## 2026-12-28 · Exercise 3 – Study Sessions Plan
+- Goal: Create a written implementation plan for the Study Sessions feature (AC-13 to AC-18) before writing any code.
+- Delegated: Ask Gemini to prepare an implementation plan based on SPEC.md and AGENTS.md.
+- Autonomy: The agent may work independently within one approved step at a time.
+- Checkpoints: Review the plan before implementation, review every diff, run npm test before each commit and ask for permission before any action listed under Always ask before in AGENTS.md.
+
+### Slice 2: Study Sessions
+
+1. Database (src/db.js)
+- Create the study_sessions table with id, group_id, creator_id, date, start_time and end_time.
+- Implement data access functions for CRUD operations and session retrieval.
+
+2. Service layer (src/services.js)
+- Implement createStudySession, getGroupSessions, updateStudySession and deleteStudySession.
+- Validate start_time < end_time.
+- Detect overlaps using newStart < existingEnd AND newEnd > existingStart for the same group and date.
+- Exclude the current session during updates.
+- Enforce creator ownership and ensure rejected operations leave the database unchanged.
+
+3. API routes (src/app.js)
+- POST /api/groups/:groupId/sessions — 201, 400, 401, 404, 409
+- GET /api/groups/:groupId/sessions — 200, 401, 404
+- PUT /api/sessions/:sessionId — 200, 400, 401, 403, 404, 409
+- DELETE /api/sessions/:sessionId — 200, 401, 403, 404
+- Return 401 for unauthenticated requests and 403 for unauthorized modifications.
+
+4. Frontend (public/groups.html)
+- Display scheduled sessions and provide creation and editing forms.
+- Allow creators to edit and delete their sessions.
+- Display validation, conflict and authorization errors.
+
+5. Tests and traceability (test/app.test.js, SPEC.md)
+- Write tests before implementing each relevant step.
+- AC-13: Session creation.
+- AC-14: Session listing.
+- AC-15: Session update.
+- AC-16: Session deletion.
+- AC-17: Overlap rejection.
+- AC-18: Authentication and authorization.
+- Update the traceability table after implementation.
+
+Each implementation step will be tested, reviewed and committed separately.
+

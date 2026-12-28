@@ -81,6 +81,14 @@ Study groups
 - [AC-11] After signing in, a student sees three study groups loaded from the database.
 - [AC-12] Deleting a group from the database and reloading `/groups` removes that group from the screen.
 
+### Slice 2: Study Sessions
+- [AC-13] A signed-in student creates a study session for an existing group, and it is saved in the database with status 201.
+- [AC-14] A signed-in student views all scheduled sessions for a selected group with status 200.
+- [AC-15] A session creator updates their session, and the changes are saved in the database with status 200.
+- [AC-16] A session creator deletes their session, and it is removed from the database with status 200.
+- [AC-17] Creating or updating an overlapping session for the same group and date is refused with status 409, and the database remains unchanged.
+- [AC-18] An unauthenticated request is refused with status 401, and modifying another student's session is refused with status 403. The database remains unchanged.
+
 ## Traceability
 | Criterion | Test |
 | --- | --- |
@@ -89,6 +97,12 @@ Study groups
 | AC-10 | Login redirect test in app.test.js |
 | AC-11 | Study groups list test in app.test.js |
 | AC-12 | Group deletion test in app.test.js |
+| AC-13 | |
+| AC-14 | |
+| AC-15 | |
+| AC-16 | |
+| AC-17 | |
+| AC-18 | |
 
 ## Spec vs result
 - Passed: Registration, login, redirect to /login, and study groups loaded from the SQLite database.
