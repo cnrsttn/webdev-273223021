@@ -20,6 +20,7 @@ No extra text or markdown formatting outside the JSON array if possible.`;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 5000);
 
+  let parsed;
   try {
     const response = await customFetch(url, {
       method: 'POST',
@@ -57,13 +58,11 @@ No extra text or markdown formatting outside the JSON array if possible.`;
     }
 
     const cleanedText = text.replace(/```json\s*/g, '').replace(/```\s*/g, '').trim();
-    const parsed = JSON.parse(cleanedText);
+    parsed = JSON.parse(cleanedText);
 
     if (!Array.isArray(parsed)) {
       throw new Error('Invalid model output: not an array');
     }
-
-    return parsed;
   } catch (err) {
     if (err.name === 'AbortError' || err.code === 'ABORT_ERR' || (err.message && err.message.toLowerCase().includes('abort'))) {
       throw new Error('Model request timed out');
@@ -72,6 +71,8 @@ No extra text or markdown formatting outside the JSON array if possible.`;
   } finally {
     clearTimeout(timeoutId);
   }
+
+  return parsed;
 }
 
 module.exports = {

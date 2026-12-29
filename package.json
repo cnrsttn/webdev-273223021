@@ -7,7 +7,7 @@
     "start": "node --env-file-if-exists=.env src/index.js",
     "migrate": "node --env-file-if-exists=.env src/migrate.js",
     "test": "node --test test/**/*.test.js",
-    "coverage": "node --test --experimental-test-coverage test/**/*.test.js",
+    "coverage": "node --test --experimental-test-coverage --test-coverage-include='src/services.js' --test-coverage-include='src/modelService.js' --test-coverage-exclude='test/**' --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=100 test/**/*.test.js && node --test --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-exclude='test/**' --test-coverage-lines=80 test/**/*.test.js",
     "mcp": "node --env-file-if-exists=.env mcp-server/server.js"
   },
   "dependencies": {

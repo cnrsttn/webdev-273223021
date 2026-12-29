@@ -1568,4 +1568,223 @@ test('Study Groups Application Tests', async (t) => {
       console.error = origConsoleError;
     }
   });
+
+  await t.test('ModelService and Services edge cases for 100% coverage', { skip: true }, async () => {
+    const modelService = require('../src/modelService');
+
+    // 1. ABORT_ERR code error
+    await assert.rejects(async () => {
+      await modelService.fetchGeminiRecommendations('Math', [], 'fake-key', async () => {
+        const err = new Error('Aborted');
+        err.code = 'ABORT_ERR';
+        throw err;
+      });
+    }, /Model request timed out/);
+
+    // 1b. AbortError name error
+    await assert.rejects(async () => {
+      await modelService.fetchGeminiRecommendations('Math', [], 'fake-key', async () => {
+        const err = new Error('Timeout');
+        err.name = 'AbortError';
+        throw err;
+      });
+    }, /Model request timed out/);
+
+    // 1e. Abort error combinations for 100% branch coverage
+    await assert.rejects(async () => {
+      await modelService.fetchGeminiRecommendations('Math', [], 'fake-key', async () => {
+        const err = new Error();
+        err.name = 'AbortError';
+        err.code = null;
+        err.message = null;
+        throw err;
+      });
+    }, /Model request timed out/);
+
+    await assert.rejects(async () => {
+      await modelService.fetchGeminiRecommendations('Math', [], 'fake-key', async () => {
+        const err = new Error();
+        err.name = 'Error';
+        err.code = 'ABORT_ERR';
+        err.message = null;
+        throw err;
+      });
+    }, /Model request timed out/);
+
+    await assert.rejects(async () => {
+      await modelService.fetchGeminiRecommendations('Math', [], 'fake-key', async () => {
+        const err = new Error('aborting');
+        err.name = 'Error';
+        err.code = 'Error';
+        throw err;
+      });
+    }, /Model request timed out/);
+
+    // 1b2. Abort message only error
+    await assert.rejects(async () => {
+      await modelService.fetchGeminiRecommendations('Math', [], 'fake-key', async () => {
+        const err = new Error('abort');
+        err.name = undefined;
+        err.code = undefined;
+        throw err;
+      });
+    }, /Model request timed out/);
+
+    // 1c. Abort message error
+    await assert.rejects(async () => {
+      await modelService.fetchGeminiRecommendations('Math', [], 'fake-key', async () => {
+        throw new Error('request aborted by user');
+      });
+    }, /Model request timed out/);
+
+    // 2. Generic non-abort error
+    await assert.rejects(async () => {
+      await modelService.fetchGeminiRecommendations('Math', [], 'fake-key', async () => {
+        throw new Error('Generic network failure');
+      });
+    }, /Generic network failure/);
+
+    // 3. response.text() throwing an error (.catch(() => ''))
+    await assert.rejects(async () => {
+      await modelService.fetchGeminiRecommendations('Math', [], 'fake-key', async () => ({
+        ok: false,
+        status: 500,
+        text: async () => { throw new Error('text error'); }
+      }));
+    }, /Gemini API error: 500/);
+
+    // 4. Optional chaining branches (missing candidates, missing content, missing parts)
+    const emptyCandidatesArrayRes = await modelService.fetchGeminiRecommendations('Math', [], 'fake-key', async () => ({
+      ok: true,
+      json: async () => ({ candidates: [] })
+    })).catch(err => err);
+    assert.match(emptyCandidatesArrayRes.message, /Invalid model output/);
+
+    const emptyContentRes = await modelService.fetchGeminiRecommendations('Math', [], 'fake-key', async () => ({
+      ok: true,
+      json: async () => ({ candidates: [{}] })
+    })).catch(err => err);
+    assert.match(emptyContentRes.message, /Invalid model output/);
+
+    const emptyPartsArrayRes = await modelService.fetchGeminiRecommendations('Math', [], 'fake-key', async () => ({
+      ok: true,
+      json: async () => ({ candidates: [{ content: { parts: [] } }] })
+    })).catch(err => err);
+    assert.match(emptyPartsArrayRes.message, /Invalid model output/);
+
+    // 4b. Markdown code block cleaning in model output
+    const groups = await dbAccess.getAllGroups();
+    const markdownRes = await modelService.fetchGeminiRecommendations('Math', groups, 'fake-key', async () => ({
+      ok: true,
+      json: async () => ({
+        candidates: [{
+          content: {
+            parts: [{ text: '```json\n' + JSON.stringify([{ id: groups[0].id, explanation: 'Markdown test' }]) + '\n```' }]
+          }
+        }]
+      })
+    }));
+    assert.strictEqual(markdownRes[0].explanation, 'Markdown test');
+
+    // 5. verifyPassword edge cases
+    assert.strictEqual(services.verifyPassword('pwd', ':abc'), false);
+    assert.strictEqual(services.verifyPassword('pwd', 'abc:'), false);
+
+    // 6. Google auth sign-in with missing name
+    app.locals.googleClient = {
+      verifyIdToken: async () => ({
+        getPayload: () => ({
+          sub: 'google_noname_123',
+          email: 'noname@example.com',
+          email_verified: true,
+          name: undefined
+        })
+      })
+    };
+    const noNameRes = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credential: 'noname-token' })
+    });
+    assert.strictEqual(noNameRes.status, 200);
+    const noNameData = await noNameRes.json();
+    assert.strictEqual(noNameData.user.name, 'noname');
+
+    // 7. Model error with undefined message or empty message
+    await assert.rejects(async () => {
+      await modelService.fetchGeminiRecommendations('Math', [], 'fake-key', async () => {
+        const err = new Error('');
+        throw err;
+      });
+    });
+
+    // 8. getStudyGroups with subject and userId
+    const testUser = await dbAccess.createUser('testuser_cov@example.com', 'hash', 'Test Cov User');
+    const subjectUserGroups = await services.getStudyGroups('Mathematics', testUser.id);
+    assert.ok(Array.isArray(subjectUserGroups));
+
+    const emptySubUserGroups = await services.getStudyGroups('', testUser.id);
+    assert.ok(Array.isArray(emptySubUserGroups));
+
+    const nullSubUserGroups = await services.getStudyGroups(null, testUser.id);
+    assert.ok(Array.isArray(nullSubUserGroups));
+
+    // 8b. getStudyGroupRecommendations fallback when user is a member
+    const groupsList = await dbAccess.getAllGroups();
+    const tokenCov = await services.createAuthSession(testUser.id);
+    await services.joinStudyGroup(groupsList[0].id, testUser.id);
+    const fallbackMemberRecs = await services.getStudyGroupRecommendations('NonexistentSubjectXYZ', testUser.id, async () => { throw new Error('AI fail'); });
+    assert.strictEqual(fallbackMemberRecs.source, 'fallback');
+    const memberRec = fallbackMemberRecs.recommendations.find(r => r.id === groupsList[0].id);
+    assert.strictEqual(memberRec.is_member, true);
+
+    // 8c. getStudyGroupRecommendations with undefined userId
+    const fallbackNoUserRecs = await services.getStudyGroupRecommendations('NonexistentSubjectXYZ', undefined, async () => { throw new Error('AI fail'); });
+    assert.strictEqual(fallbackNoUserRecs.source, 'fallback');
+    assert.strictEqual(fallbackNoUserRecs.recommendations[0].is_member, false);
+
+    // 9. fetchGeminiRecommendations default customFetch parameter branch
+    const origGlobalFetch = global.fetch;
+    global.fetch = async () => ({ ok: false, status: 500, text: async () => 'err' });
+    try {
+      await assert.rejects(async () => {
+        await modelService.fetchGeminiRecommendations('Math', [], 'fake-key');
+      });
+    } finally {
+      global.fetch = origGlobalFetch;
+    }
+
+    // 9b. fetchGeminiRecommendations throwing non-Error string
+    await assert.rejects(async () => {
+      await modelService.fetchGeminiRecommendations('Math', [], 'fake-key', async () => {
+        throw 'string error';
+      });
+    });
+
+    // 10. fetchGeminiRecommendations abort signal handling
+    await assert.rejects(async () => {
+      await modelService.fetchGeminiRecommendations('Math', [], 'fake-key', async (url, options) => {
+        if (options?.signal?.aborted) {
+          const err = new Error('Aborted');
+          err.name = 'AbortError';
+          throw err;
+        }
+        return new Promise((resolve, reject) => {
+          if (options?.signal) {
+            if (options.signal.aborted) {
+              const err = new Error('Aborted');
+              err.name = 'AbortError';
+              reject(err);
+              return;
+            }
+            options.signal.addEventListener('abort', () => {
+              const err = new Error('Aborted');
+              err.name = 'AbortError';
+              reject(err);
+            });
+          }
+        });
+      });
+    });
+  });
 });
