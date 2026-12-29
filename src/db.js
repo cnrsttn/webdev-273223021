@@ -93,6 +93,10 @@ async function initDb() {
   }
 }
 
+async function checkHealth() {
+  await getDb().query('SELECT 1');
+}
+
 async function closeDb() {
   if (pool) {
     const currentPool = pool;
@@ -266,6 +270,7 @@ module.exports = {
   runMigrations,
   initDb,
   closeDb,
+  checkHealth,
   createUser,
   getUserByEmail,
   getUserByGoogleId,

@@ -1489,4 +1489,83 @@ test('Study Groups Application Tests', async (t) => {
       }
     });
   });
+
+  await t.test('Health check, 404 handler, and centralized error handler tests', async () => {
+    // 1. GET /health returns 200 {"status":"ok","db":"ok"} when DB is ok
+    const healthOkRes = await fetch(`${baseUrl}/health`);
+    assert.strictEqual(healthOkRes.status, 200);
+    const healthOkData = await healthOkRes.json();
+    assert.deepStrictEqual(healthOkData, { status: 'ok', db: 'ok' });
+
+    // 2. GET /health returns 503 {"status":"error","db":"down"} when DB query fails
+    const origCheckHealth = dbAccess.checkHealth;
+    dbAccess.checkHealth = async () => { throw new Error('DB connection lost'); };
+    try {
+      const healthDownRes = await fetch(`${baseUrl}/health`);
+      assert.strictEqual(healthDownRes.status, 503);
+      const healthDownData = await healthDownRes.json();
+      assert.deepStrictEqual(healthDownData, { status: 'error', db: 'down' });
+    } finally {
+      dbAccess.checkHealth = origCheckHealth;
+    }
+
+    // 3. Unknown path returns 404 and a short message
+    const notFoundRes = await fetch(`${baseUrl}/api/nonexistent-route-12345`);
+    assert.strictEqual(notFoundRes.status, 404);
+    const notFoundData = await notFoundRes.json();
+    assert.ok(notFoundData.error);
+    assert.strictEqual(typeof notFoundData.error, 'string');
+
+    // 4. 400 error handler for unreadable request / broken JSON
+    const origConsoleError = console.error;
+    console.error = () => {};
+    try {
+      const badJsonRes = await fetch(`${baseUrl}/api/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"email": "malformed'
+      });
+      assert.strictEqual(badJsonRes.status, 400);
+      const badJsonData = await badJsonRes.json();
+      assert.ok(badJsonData.error);
+      assert.strictEqual(typeof badJsonData.error, 'string');
+      assert.strictEqual(badJsonData.stack, undefined);
+    } finally {
+      console.error = origConsoleError;
+    }
+
+    // 5. 500 error handler unit test for unexpected errors (testing error middleware directly)
+    const appInstance = createApp();
+    const errorMiddleware = appInstance._router.stack.filter(layer => layer.route === undefined && layer.handle.length === 4).pop()?.handle;
+    assert.ok(errorMiddleware);
+
+    let loggedErr = null;
+    console.error = (err) => { loggedErr = err; };
+    const mockReq = {};
+    let statusCode = null;
+    let jsonResponse = null;
+    const mockRes = {
+      status(code) {
+        statusCode = code;
+        return this;
+      },
+      json(data) {
+        jsonResponse = data;
+        return this;
+      }
+    };
+
+    try {
+      const testError = new Error('Sensitive database internals stack trace at line 123');
+      errorMiddleware(testError, mockReq, mockRes, () => {});
+      assert.strictEqual(statusCode, 500);
+      assert.ok(jsonResponse.error);
+      assert.strictEqual(jsonResponse.stack, undefined);
+      assert.ok(!jsonResponse.error.includes('Sensitive database'));
+      assert.ok(!jsonResponse.error.includes('stack trace'));
+      assert.strictEqual(loggedErr, testError);
+    } finally {
+      console.error = origConsoleError;
+    }
+  });
 });

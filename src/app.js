@@ -2,6 +2,7 @@ const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
 const services = require('./services');
+const dbAccess = require('./db');
 
 function createApp() {
   const app = express();
@@ -19,6 +20,15 @@ function createApp() {
     const sessionId = sessionCookie.split('=')[1];
     return await services.getUserByToken(sessionId);
   }
+
+  app.get('/health', async (req, res) => {
+    try {
+      await dbAccess.checkHealth();
+      res.json({ status: 'ok', db: 'ok' });
+    } catch (err) {
+      res.status(503).json({ status: 'error', db: 'down' });
+    }
+  });
 
   app.get('/', async (req, res) => {
     const user = await getSessionUser(req);
@@ -291,6 +301,18 @@ function createApp() {
       }
       res.status(400).json({ error: err.message });
     }
+  });
+
+  app.use((req, res) => {
+    res.status(404).json({ error: 'Not found' });
+  });
+
+  app.use((err, req, res, next) => {
+    console.error(err);
+    const isBadBody = err.status === 400 || err.statusCode === 400 || (err instanceof SyntaxError && err.status === 400) || err.type === 'entity.parse.failed';
+    const status = isBadBody ? 400 : 500;
+    const message = isBadBody ? 'Invalid request body.' : 'Internal server error.';
+    res.status(status).json({ error: message });
   });
 
   return app;
