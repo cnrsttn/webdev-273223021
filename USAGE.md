@@ -42,3 +42,31 @@ Prices per one million tokens in USD:
 - Gemini 3.8 Flash: $0.75 input, $0.075 cached input and $3.75 output.
 
 Estimated costs include thinking tokens and cached input discounts.
+
+### Exercise 4 – Deployment and Readiness
+
+| Date | Tool | Input tokens | Output tokens | Credits | List-price cost |
+|---|---|---:|---:|---|---:|
+| 2026-12-29 | Gemini CLI (00:14) | 4,283,606 | 13,970 | | $0.68045 |
+| 2026-12-29 | Gemini CLI (00:44) | 4,029,358 | 13,662 | | $0.85158 |
+| 2026-12-29 | Gemini CLI (01:19) | 1,616,173 | 7,306 | | $0.14753 |
+| 2026-12-29 | Gemini CLI (02:38) | 7,821,042 | 13,153 | | $0.55717 |
+| 2026-12-29 | Gemini CLI (03:16) | 103,037 | 1,272 | | $0.01776 |
+| 2026-12-29 | Gemini CLI (03:48) | 880,099 | 3,164 | | $0.08587 |
+| 2026-12-29 | Gemini CLI (04:05) | N/A | N/A | | N/A |
+
+### Exercise 4 pricing
+
+Usage was recovered from Gemini CLI session logs.
+The last session contained no recorded token usage.
+
+Google AI Studio standard pricing, checked on 29 December 2026.
+https://aistudio.google.com/docs/pricing
+
+Prices per million tokens in USD:
+- Gemini 3.5 Flash-Lite: $0.30 input, $0.03 cached input, $2.50 output.
+- Gemini 3.8 Flash: $0.75 input, $0.075 cached input, $3.75 output.
+- Gemini 3.1 Pro Preview Custom Tools: $2.00 input, $0.20 cached input, $12.00 output, assuming individual prompts of up to 200k tokens.
+
+Estimated costs include thinking tokens and cached input discounts.
+Total estimated Gemini CLI list-price cost: $2.34036.

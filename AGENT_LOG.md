@@ -97,3 +97,11 @@ Each implementation step will be tested, reviewed and committed separately.
 - Checkpoints: Verified Google sign-in in the browser. All 35 tests passed before recovery. The Exercise 3 checker passed all 18 checks after recovery.
 - Went wrong: SQLite rejected the original migration. The MCP server closed its database too early. A nested test caused the test runner to hang. Gemini also reverted two uncommitted files.
 - Changed by hand: Applied the MCP cleanup and nested test fixed. Recovered db.js and app.test.js from Gemini session history and verified the results.
+
+## 2026-12-29 · Exercise 4 – Deployment and Readiness
+
+- Goal: Deploy the Study Groups application and verify production readiness.
+- Delegated: Database migration, Docker configuration, coverage improvements, database failure handling and frontend accessibility improvements.
+- Checkpoints: Verified PostgreSQL persistence, Docker startup, GitHub Actions, live deployment, health endpoint and rollback. All 45 automated tests passed.
+- Went wrong: The original coverage command displayed results without enforcing thresholds. A generated asynchronous test caused the test runner to hang. The HTTP server initially stopped when PostgreSQL was unavailable. Gemini API credits were also exhausted during development.
+- Changed by hand: Configured Neon and Render, tested HTTP responses, performed a rollback in 11 seconds, inspected the browser network waterfall and reviewed the deployment results.
