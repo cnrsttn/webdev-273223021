@@ -4,14 +4,16 @@
   "description": "Study Groups web application",
   "main": "index.js",
   "scripts": {
-    "start": "node src/index.js",
+    "start": "node --env-file-if-exists=.env src/index.js",
+    "migrate": "node --env-file-if-exists=.env src/migrate.js",
     "test": "node --test test/**/*.test.js",
     "coverage": "node --test --experimental-test-coverage test/**/*.test.js",
-    "mcp": "node mcp-server/server.js"
+    "mcp": "node --env-file-if-exists=.env mcp-server/server.js"
   },
   "dependencies": {
     "express": "^4.19.2",
     "google-auth-library": "^11.4.1",
+    "pg": "^8.23.1",
     "sqlite3": "^5.1.7"
   },
   "repository": {
@@ -20,5 +22,9 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC"
+  "license": "ISC",
+  "devDependencies": {
+    "@testcontainers/postgresql": "^12.2.4",
+    "testcontainers": "^12.2.4"
+  }
 }

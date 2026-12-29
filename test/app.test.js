@@ -4,20 +4,16 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('crypto');
-const sqlite3 = require('sqlite3').verbose();
+const { PostgreSqlContainer } = require('@testcontainers/postgresql');
 const { OAuth2Client } = require('google-auth-library');
 const { createApp } = require('../src/app');
 const dbAccess = require('../src/db');
 const services = require('../src/services');
 const { validateEnv, validateStartup } = require('../src/env');
 
-const TEST_DB = path.join(__dirname, '../test_database.sqlite');
-
 test('Study Groups Application Tests', async (t) => {
-  if (fs.existsSync(TEST_DB)) {
-    fs.unlinkSync(TEST_DB);
-  }
-  process.env.DB_FILE = TEST_DB;
+  const container = await new PostgreSqlContainer('postgres:16-alpine').start();
+  process.env.DATABASE_URL = container.getConnectionUri();
 
   await dbAccess.initDb();
   const app = createApp();
@@ -30,9 +26,7 @@ test('Study Groups Application Tests', async (t) => {
   t.after(async () => {
     server.close();
     await dbAccess.closeDb();
-    if (fs.existsSync(TEST_DB)) {
-      fs.unlinkSync(TEST_DB);
-    }
+    await container.stop();
   });
 
   await t.test('AC-1: A student registers with email and password, and the account is saved in the database', async () => {
@@ -1063,13 +1057,10 @@ test('Study Groups Application Tests', async (t) => {
     // Expired token test
     const token2 = await services.createAuthSession(userReg.id);
     const token2Hash = crypto.createHash('sha256').update(token2).digest('hex');
-    await new Promise((resolve, reject) => {
-      dbAccess.getDb().run(
-        `UPDATE auth_sessions SET expires_at = ? WHERE token_hash = ?`,
-        ['2000-01-01T00:00:00.000Z', token2Hash],
-        (err) => err ? reject(err) : resolve()
-      );
-    });
+    await dbAccess.getDb().query(
+      `UPDATE auth_sessions SET expires_at = $1 WHERE token_hash = $2`,
+      ['2000-01-01T00:00:00.000Z', token2Hash]
+    );
     assert.strictEqual(await services.getUserByToken(token2), null);
 
     // Service error cases for createAuthSession
@@ -1164,13 +1155,10 @@ test('Study Groups Application Tests', async (t) => {
     const expiredUser = await services.registerUser('expireduser@example.com', 'pass123', 'ExpiredUser');
     const expiredToken = await services.createAuthSession(expiredUser.id);
     const expiredTokenHash = crypto.createHash('sha256').update(expiredToken).digest('hex');
-    await new Promise((resolve, reject) => {
-      dbAccess.getDb().run(
-        `UPDATE auth_sessions SET expires_at = ? WHERE token_hash = ?`,
-        ['2000-01-01T00:00:00.000Z', expiredTokenHash],
-        (err) => err ? reject(err) : resolve()
-      );
-    });
+    await dbAccess.getDb().query(
+      `UPDATE auth_sessions SET expires_at = $1 WHERE token_hash = $2`,
+      ['2000-01-01T00:00:00.000Z', expiredTokenHash]
+    );
     const joinExpiredReplies = await runMcpTool(expiredToken, 'join_group', { group_id: targetGroup.id });
     const joinExpiredResult = joinExpiredReplies.find(r => r.id === 1);
     assert.ok(joinExpiredResult);
@@ -1330,82 +1318,71 @@ test('Study Groups Application Tests', async (t) => {
   });
 
   await t.test('Regression test: upgrading old schema users table (with password_hash NOT NULL, without google_id)', async () => {
-    await dbAccess.closeDb();
-    if (fs.existsSync(TEST_DB)) {
-      fs.unlinkSync(TEST_DB);
-    }
-    if (fs.existsSync(`${TEST_DB}.bak`)) {
-      fs.unlinkSync(`${TEST_DB}.bak`);
-    }
+    const pool = dbAccess.getDb();
+    await pool.query('DROP TABLE IF EXISTS auth_sessions CASCADE');
+    await pool.query('DROP TABLE IF EXISTS group_memberships CASCADE');
+    await pool.query('DROP TABLE IF EXISTS study_sessions CASCADE');
+    await pool.query('DROP TABLE IF EXISTS study_groups CASCADE');
+    await pool.query('DROP TABLE IF EXISTS users CASCADE');
+    await pool.query('DROP TABLE IF EXISTS schema_migrations CASCADE');
 
-    const oldDb = new sqlite3.Database(TEST_DB);
-    await new Promise((resolve, reject) => {
-      oldDb.serialize(() => {
-        oldDb.run(`
-          CREATE TABLE users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            email TEXT UNIQUE NOT NULL,
-            password_hash TEXT NOT NULL,
-            name TEXT NOT NULL
-          )
-        `);
-        oldDb.run(`
-          CREATE TABLE study_groups (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            subject TEXT NOT NULL,
-            description TEXT NOT NULL,
-            creator_id INTEGER
-          )
-        `);
-        oldDb.run(`
-          CREATE TABLE study_sessions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            group_id INTEGER NOT NULL,
-            creator_id INTEGER NOT NULL,
-            date TEXT NOT NULL,
-            start_time TEXT NOT NULL,
-            end_time TEXT NOT NULL,
-            FOREIGN KEY (group_id) REFERENCES study_groups(id) ON DELETE CASCADE,
-            FOREIGN KEY (creator_id) REFERENCES users(id) ON DELETE CASCADE
-          )
-        `);
-        oldDb.run(`
-          CREATE TABLE group_memberships (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL,
-            group_id INTEGER NOT NULL,
-            UNIQUE(user_id, group_id),
-            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-            FOREIGN KEY (group_id) REFERENCES study_groups(id) ON DELETE CASCADE
-          )
-        `);
-        oldDb.run(`
-          CREATE TABLE auth_sessions (
-            token_hash TEXT PRIMARY KEY,
-            user_id INTEGER NOT NULL,
-            created_at TEXT NOT NULL,
-            expires_at TEXT NOT NULL,
-            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-          )
-        `);
-        oldDb.run(`INSERT INTO users (email, password_hash, name) VALUES ('olduser@example.com', 'somehash', 'Old User')`, function(err) {
-          if (err) return reject(err);
-          const oldUserId = this.lastID;
-          oldDb.run(`INSERT INTO study_groups (name, subject, description, creator_id) VALUES ('Group 1', 'Subj', 'Desc', ?)`, [oldUserId], function(err) {
-            if (err) return reject(err);
-            const groupId = this.lastID;
-            oldDb.run(`INSERT INTO group_memberships (user_id, group_id) VALUES (?, ?)`, [oldUserId, groupId], (err) => {
-              if (err) return reject(err);
-              oldDb.close((err) => {
-                if (err) return reject(err);
-                resolve();
-              });
-            });
-          });
-        });
-      });
-    });
+    await pool.query(`
+      CREATE TABLE users (
+        id SERIAL PRIMARY KEY,
+        email TEXT UNIQUE NOT NULL,
+        password_hash TEXT NOT NULL,
+        name TEXT NOT NULL
+      )
+    `);
+    await pool.query(`
+      CREATE TABLE study_groups (
+        id SERIAL PRIMARY KEY,
+        name TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        description TEXT NOT NULL,
+        creator_id INTEGER
+      )
+    `);
+    await pool.query(`
+      CREATE TABLE study_sessions (
+        id SERIAL PRIMARY KEY,
+        group_id INTEGER NOT NULL REFERENCES study_groups(id) ON DELETE CASCADE,
+        creator_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        date TEXT NOT NULL,
+        start_time TEXT NOT NULL,
+        end_time TEXT NOT NULL
+      )
+    `);
+    await pool.query(`
+      CREATE TABLE group_memberships (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        group_id INTEGER NOT NULL REFERENCES study_groups(id) ON DELETE CASCADE,
+        UNIQUE(user_id, group_id)
+      )
+    `);
+    await pool.query(`
+      CREATE TABLE auth_sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL
+      )
+    `);
+
+    const userRes = await pool.query(
+      `INSERT INTO users (email, password_hash, name) VALUES ('olduser@example.com', 'somehash', 'Old User') RETURNING id`
+    );
+    const oldUserId = userRes.rows[0].id;
+    const groupRes = await pool.query(
+      `INSERT INTO study_groups (name, subject, description, creator_id) VALUES ('Group 1', 'Subj', 'Desc', $1) RETURNING id`,
+      [oldUserId]
+    );
+    const groupId = groupRes.rows[0].id;
+    await pool.query(
+      `INSERT INTO group_memberships (user_id, group_id) VALUES ($1, $2)`,
+      [oldUserId, groupId]
+    );
 
     await dbAccess.initDb();
 
@@ -1418,12 +1395,6 @@ test('Study Groups Application Tests', async (t) => {
     const dbGoogleUser = await dbAccess.getUserByGoogleId('google_sub_migrated');
     assert.strictEqual(dbGoogleUser.email, 'googlemigrated@example.com');
     assert.strictEqual(dbGoogleUser.password_hash, null);
-
-    assert.strictEqual(fs.existsSync(`${TEST_DB}.bak`), true);
-
-    await dbAccess.closeDb();
-    if (fs.existsSync(TEST_DB)) fs.unlinkSync(TEST_DB);
-    if (fs.existsSync(`${TEST_DB}.bak`)) fs.unlinkSync(`${TEST_DB}.bak`);
   });
 
   await t.test('Exercise 4 Step 1: Environment startup validation', async (st) => {

@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS study_sessions (
+  id SERIAL PRIMARY KEY,
+  group_id INTEGER NOT NULL REFERENCES study_groups(id) ON DELETE CASCADE,
+  creator_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,
+  start_time TEXT NOT NULL,
+  end_time TEXT NOT NULL
+);

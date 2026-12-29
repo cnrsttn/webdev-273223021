@@ -3,7 +3,7 @@ const { createApp } = require('./app');
 const dbAccess = require('./db');
 
 // Validate environment variables before database initialization and server startup
-const { port: PORT } = validateStartup(process.env);
+const { port: PORT } = validateStartup(process.env, { required: ['DATABASE_URL'] });
 
 dbAccess.initDb()
   .then(() => {

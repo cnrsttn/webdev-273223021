@@ -1,505 +1,269 @@
-const sqlite3 = require('sqlite3').verbose();
+const { Pool } = require('pg');
 const path = require('path');
 const fs = require('fs');
 
-let db = null;
+let pool = null;
 
 function getDb() {
-  if (!db) {
-    const dbFile = process.env.DB_FILE || path.join(__dirname, '../database.sqlite');
-    db = new sqlite3.Database(dbFile);
-  }
-  return db;
-}
-
-function initDb() {
-  return new Promise((resolve, reject) => {
-    const database = getDb();
-    const dbFile = process.env.DB_FILE || path.join(__dirname, '../database.sqlite');
-
-    database.serialize(() => {
-      database.run(`PRAGMA foreign_keys = ON;`, (err) => {
-        if (err) return reject(err);
-
-        database.all(`PRAGMA table_info(users);`, [], (err, rows) => {
-          if (err) return reject(err);
-
-          const tableExists = rows && rows.length > 0;
-          const hasGoogleId = tableExists && rows.some(r => r.name === 'google_id');
-          const passwordHashNotNull = tableExists && rows.some(r => r.name === 'password_hash' && r.notnull === 1);
-
-          const needsMigration = tableExists && (!hasGoogleId || passwordHashNotNull);
-
-          if (needsMigration) {
-            try {
-              if (dbFile !== ':memory:' && fs.existsSync(dbFile)) {
-                fs.copyFileSync(dbFile, `${dbFile}.bak`);
-              }
-            } catch (backupErr) {
-              return reject(backupErr);
-            }
-
-            database.run(`PRAGMA foreign_keys = OFF;`, (err) => {
-              if (err) return reject(err);
-              database.run(`BEGIN TRANSACTION;`, (err) => {
-                if (err) {
-                  database.run(`PRAGMA foreign_keys = ON;`, () => {});
-                  return reject(err);
-                }
-
-                const copyCols = hasGoogleId ? 'id, email, password_hash, name, google_id' : 'id, email, password_hash, name, NULL AS google_id';
-                const createNewTableSQL = `
-                  CREATE TABLE users_new (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    email TEXT UNIQUE NOT NULL,
-                    password_hash TEXT,
-                    name TEXT NOT NULL,
-                    google_id TEXT UNIQUE
-                  )
-                `;
-
-                database.run(createNewTableSQL, (err) => {
-                  if (err) {
-                    database.run(`ROLLBACK;`, () => {
-                      database.run(`PRAGMA foreign_keys = ON;`, () => {});
-                    });
-                    return reject(err);
-                  }
-
-                  database.run(`INSERT INTO users_new (id, email, password_hash, name, google_id) SELECT ${copyCols} FROM users;`, (err) => {
-                    if (err) {
-                      database.run(`ROLLBACK;`, () => {
-                        database.run(`PRAGMA foreign_keys = ON;`, () => {});
-                      });
-                      return reject(err);
-                    }
-
-                    database.run(`DROP TABLE users;`, (err) => {
-                      if (err) {
-                        database.run(`ROLLBACK;`, () => {
-                          database.run(`PRAGMA foreign_keys = ON;`, () => {});
-                        });
-                        return reject(err);
-                      }
-
-                      database.run(`ALTER TABLE users_new RENAME TO users;`, (err) => {
-                        if (err) {
-                          database.run(`ROLLBACK;`, () => {
-                            database.run(`PRAGMA foreign_keys = ON;`, () => {});
-                          });
-                          return reject(err);
-                        }
-
-                        database.all(`PRAGMA foreign_key_check;`, [], (err, fkRows) => {
-                          if (err || (fkRows && fkRows.length > 0)) {
-                            const fkErr = err || new Error(`Foreign key integrity check failed during migration: ${JSON.stringify(fkRows)}`);
-                            database.run(`ROLLBACK;`, () => {
-                              database.run(`PRAGMA foreign_keys = ON;`, () => {});
-                            });
-                            return reject(fkErr);
-                          }
-
-                          database.run(`COMMIT;`, (err) => {
-                            if (err) {
-                              database.run(`ROLLBACK;`, () => {
-                                database.run(`PRAGMA foreign_keys = ON;`, () => {});
-                              });
-                              return reject(err);
-                            }
-
-                            database.run(`PRAGMA foreign_keys = ON;`, (err) => {
-                              if (err) return reject(err);
-                              proceedWithRestOfInit();
-                            });
-                          });
-                        });
-                      });
-                    });
-                  });
-                });
-              });
-            });
-          } else {
-            database.run(`
-              CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                email TEXT UNIQUE NOT NULL,
-                password_hash TEXT,
-                name TEXT NOT NULL,
-                google_id TEXT UNIQUE
-              )
-            `, (err) => {
-              if (err) return reject(err);
-              proceedWithRestOfInit();
-            });
-          }
-        });
-      });
+  if (!pool) {
+    const connectionString = process.env.DATABASE_URL;
+    if (!connectionString) {
+      throw new Error('DATABASE_URL environment variable is required');
+    }
+    pool = new Pool({
+      connectionString
     });
-
-    function proceedWithRestOfInit() {
-      database.run(`
-        CREATE TABLE IF NOT EXISTS study_groups (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          name TEXT NOT NULL,
-          subject TEXT NOT NULL,
-          description TEXT NOT NULL,
-          creator_id INTEGER
-        )
-      `, (err) => {
-        if (err) return reject(err);
-        database.run(`
-          CREATE TABLE IF NOT EXISTS study_sessions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            group_id INTEGER NOT NULL,
-            creator_id INTEGER NOT NULL,
-            date TEXT NOT NULL,
-            start_time TEXT NOT NULL,
-            end_time TEXT NOT NULL,
-            FOREIGN KEY (group_id) REFERENCES study_groups(id) ON DELETE CASCADE,
-            FOREIGN KEY (creator_id) REFERENCES users(id) ON DELETE CASCADE
-          )
-        `, (err) => {
-          if (err) return reject(err);
-          database.run(`
-            CREATE TABLE IF NOT EXISTS group_memberships (
-              id INTEGER PRIMARY KEY AUTOINCREMENT,
-              user_id INTEGER NOT NULL,
-              group_id INTEGER NOT NULL,
-              UNIQUE(user_id, group_id),
-              FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-              FOREIGN KEY (group_id) REFERENCES study_groups(id) ON DELETE CASCADE
-            )
-          `, (err) => {
-            if (err) return reject(err);
-            database.run(`
-              CREATE TABLE IF NOT EXISTS auth_sessions (
-                token_hash TEXT PRIMARY KEY,
-                user_id INTEGER NOT NULL,
-                created_at TEXT NOT NULL,
-                expires_at TEXT NOT NULL,
-                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-              )
-            `, (err) => {
-              if (err) return reject(err);
-              database.get(`SELECT COUNT(*) as count FROM study_groups`, (err, row) => {
-                if (err) return reject(err);
-                if (row.count === 0) {
-                  const stmt = database.prepare(`INSERT INTO study_groups (name, subject, description) VALUES (?, ?, ?)`);
-                  stmt.run('Calculus Study Group', 'Mathematics', 'Solving calculus problems together.');
-                  stmt.run('JavaScript Fundamentals', 'Computer Science', 'Learning JS basics and advanced concepts.');
-                  stmt.run('Organic Chemistry Club', 'Chemistry', 'Reviewing reaction mechanisms and lab reports.');
-                  stmt.finalize((err) => {
-                    if (err) return reject(err);
-                    resolve();
-                  });
-                } else {
-                  resolve();
-                }
-              });
-            });
-          });
-        });
-      });
-    }
-  });
+  }
+  return pool;
 }
 
-function closeDb() {
-  return new Promise((resolve) => {
-    if (db) {
-      db.close(() => {
-        db = null;
-        resolve();
-      });
-    } else {
-      resolve();
+async function runMigrations() {
+  const db = getDb();
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      id SERIAL PRIMARY KEY,
+      name TEXT UNIQUE NOT NULL,
+      applied_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    );
+  `);
+
+  const appliedResult = await db.query('SELECT name FROM schema_migrations');
+  const applied = new Set(appliedResult.rows.map(r => r.name));
+
+  const migrationsDir = path.join(__dirname, '../migrations/postgres');
+  if (fs.existsSync(migrationsDir)) {
+    const files = fs.readdirSync(migrationsDir)
+      .filter(f => f.endsWith('.sql'))
+      .sort();
+
+    for (const file of files) {
+      if (!applied.has(file)) {
+        const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+        const client = await db.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query(sql);
+          await client.query('INSERT INTO schema_migrations (name) VALUES ($1)', [file]);
+          await client.query('COMMIT');
+        } catch (err) {
+          await client.query('ROLLBACK');
+          throw err;
+        } finally {
+          client.release();
+        }
+      }
     }
-  });
+  }
+}
+
+async function initDb() {
+  const db = getDb();
+
+  // Run migrations
+  await runMigrations();
+
+  // Upgrade legacy users schema if password_hash is NOT NULL or google_id is missing
+  const colsRes = await db.query(`
+    SELECT column_name, is_nullable
+    FROM information_schema.columns
+    WHERE table_name = 'users'
+  `);
+  if (colsRes.rows.length > 0) {
+    const hasGoogleId = colsRes.rows.some(r => r.column_name === 'google_id');
+    const pwdCol = colsRes.rows.find(r => r.column_name === 'password_hash');
+    const pwdNotNull = pwdCol && pwdCol.is_nullable === 'NO';
+
+    if (!hasGoogleId) {
+      await db.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS google_id TEXT UNIQUE`);
+    }
+    if (pwdNotNull) {
+      await db.query(`ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL`);
+    }
+  }
+
+  // Seed study groups if empty
+  const countRes = await db.query('SELECT COUNT(*) as count FROM study_groups');
+  if (parseInt(countRes.rows[0].count, 10) === 0) {
+    await db.query(`
+      INSERT INTO study_groups (name, subject, description) VALUES
+      ('Calculus Study Group', 'Mathematics', 'Solving calculus problems together.'),
+      ('JavaScript Fundamentals', 'Computer Science', 'Learning JS basics and advanced concepts.'),
+      ('Organic Chemistry Club', 'Chemistry', 'Reviewing reaction mechanisms and lab reports.')
+    `);
+  }
+}
+
+async function closeDb() {
+  if (pool) {
+    const currentPool = pool;
+    pool = null;
+    await currentPool.end();
+  }
 }
 
 // Data access functions (only place where SQL is written)
-function createUser(email, passwordHash, name, googleId = null) {
-  return new Promise((resolve, reject) => {
-    getDb().run(
-      `INSERT INTO users (email, password_hash, name, google_id) VALUES (?, ?, ?, ?)`,
-      [email, passwordHash, name, googleId],
-      function (err) {
-        if (err) return reject(err);
-        resolve({ id: this.lastID, email, name });
-      }
-    );
-  });
+async function createUser(email, passwordHash, name, googleId = null) {
+  const res = await getDb().query(
+    `INSERT INTO users (email, password_hash, name, google_id) VALUES ($1, $2, $3, $4) RETURNING id, email, name`,
+    [email, passwordHash, name, googleId]
+  );
+  return res.rows[0];
 }
 
-function getUserByEmail(email) {
-  return new Promise((resolve, reject) => {
-    getDb().get(`SELECT * FROM users WHERE email = ?`, [email], (err, row) => {
-      if (err) return reject(err);
-      resolve(row || null);
-    });
-  });
+async function getUserByEmail(email) {
+  const res = await getDb().query(`SELECT * FROM users WHERE email = $1`, [email]);
+  return res.rows[0] || null;
 }
 
-function getUserByGoogleId(googleId) {
-  return new Promise((resolve, reject) => {
-    getDb().get(`SELECT * FROM users WHERE google_id = ?`, [googleId], (err, row) => {
-      if (err) return reject(err);
-      resolve(row || null);
-    });
-  });
+async function getUserByGoogleId(googleId) {
+  const res = await getDb().query(`SELECT * FROM users WHERE google_id = $1`, [googleId]);
+  return res.rows[0] || null;
 }
 
-function updateUserGoogleId(userId, googleId) {
-  return new Promise((resolve, reject) => {
-    getDb().run(
-      `UPDATE users SET google_id = ? WHERE id = ?`,
-      [googleId, userId],
-      function (err) {
-        if (err) return reject(err);
-        getUserById(userId).then(resolve).catch(reject);
-      }
-    );
-  });
+async function updateUserGoogleId(userId, googleId) {
+  await getDb().query(`UPDATE users SET google_id = $1 WHERE id = $2`, [googleId, userId]);
+  return getUserById(userId);
 }
 
-function getUserById(id) {
-  return new Promise((resolve, reject) => {
-    getDb().get(`SELECT id, email, name FROM users WHERE id = ?`, [id], (err, row) => {
-      if (err) return reject(err);
-      resolve(row || null);
-    });
-  });
+async function getUserById(id) {
+  const res = await getDb().query(`SELECT id, email, name FROM users WHERE id = $1`, [id]);
+  return res.rows[0] || null;
 }
 
-function getAllGroups() {
-  return new Promise((resolve, reject) => {
-    getDb().all(`SELECT * FROM study_groups`, [], (err, rows) => {
-      if (err) return reject(err);
-      resolve(rows || []);
-    });
-  });
+async function getAllGroups() {
+  const res = await getDb().query(`SELECT * FROM study_groups ORDER BY id ASC`);
+  return res.rows || [];
 }
 
-function getGroupById(id) {
-  return new Promise((resolve, reject) => {
-    getDb().get(`SELECT * FROM study_groups WHERE id = ?`, [id], (err, row) => {
-      if (err) return reject(err);
-      resolve(row || null);
-    });
-  });
+async function getGroupById(id) {
+  const res = await getDb().query(`SELECT * FROM study_groups WHERE id = $1`, [id]);
+  return res.rows[0] || null;
 }
 
-function createGroup(name, subject, description, creatorId) {
-  return new Promise((resolve, reject) => {
-    getDb().run(
-      `INSERT INTO study_groups (name, subject, description, creator_id) VALUES (?, ?, ?, ?)`,
-      [name, subject, description, creatorId],
-      function (err) {
-        if (err) return reject(err);
-        resolve({ id: this.lastID, name, subject, description, creator_id: creatorId });
-      }
-    );
-  });
+async function createGroup(name, subject, description, creatorId) {
+  const res = await getDb().query(
+    `INSERT INTO study_groups (name, subject, description, creator_id) VALUES ($1, $2, $3, $4) RETURNING id, name, subject, description, creator_id`,
+    [name, subject, description, creatorId]
+  );
+  return res.rows[0];
 }
 
-function deleteGroup(id) {
-  return new Promise((resolve, reject) => {
-    getDb().run(`DELETE FROM study_groups WHERE id = ?`, [id], function (err) {
-      if (err) return reject(err);
-      resolve(this.changes > 0);
-    });
-  });
+async function deleteGroup(id) {
+  const res = await getDb().query(`DELETE FROM study_groups WHERE id = $1`, [id]);
+  return res.rowCount > 0;
 }
 
-function createSession(groupId, creatorId, date, startTime, endTime) {
-  return new Promise((resolve, reject) => {
-    getDb().run(
-      `INSERT INTO study_sessions (group_id, creator_id, date, start_time, end_time) VALUES (?, ?, ?, ?, ?)`,
-      [groupId, creatorId, date, startTime, endTime],
-      function (err) {
-        if (err) return reject(err);
-        resolve({
-          id: this.lastID,
-          group_id: groupId,
-          creator_id: creatorId,
-          date,
-          start_time: startTime,
-          end_time: endTime
-        });
-      }
-    );
-  });
+async function createSession(groupId, creatorId, date, startTime, endTime) {
+  const res = await getDb().query(
+    `INSERT INTO study_sessions (group_id, creator_id, date, start_time, end_time) VALUES ($1, $2, $3, $4, $5) RETURNING id, group_id, creator_id, date, start_time, end_time`,
+    [groupId, creatorId, date, startTime, endTime]
+  );
+  return res.rows[0];
 }
 
-function getSessionById(id) {
-  return new Promise((resolve, reject) => {
-    getDb().get(`SELECT * FROM study_sessions WHERE id = ?`, [id], (err, row) => {
-      if (err) return reject(err);
-      resolve(row || null);
-    });
-  });
+async function getSessionById(id) {
+  const res = await getDb().query(`SELECT * FROM study_sessions WHERE id = $1`, [id]);
+  return res.rows[0] || null;
 }
 
-function getSessionsByGroup(groupId) {
-  return new Promise((resolve, reject) => {
-    getDb().all(`SELECT * FROM study_sessions WHERE group_id = ?`, [groupId], (err, rows) => {
-      if (err) return reject(err);
-      resolve(rows || []);
-    });
-  });
+async function getSessionsByGroup(groupId) {
+  const res = await getDb().query(`SELECT * FROM study_sessions WHERE group_id = $1 ORDER BY id ASC`, [groupId]);
+  return res.rows || [];
 }
 
-function getSessionsByGroupAndDate(groupId, date) {
-  return new Promise((resolve, reject) => {
-    getDb().all(`SELECT * FROM study_sessions WHERE group_id = ? AND date = ?`, [groupId, date], (err, rows) => {
-      if (err) return reject(err);
-      resolve(rows || []);
-    });
-  });
+async function getSessionsByGroupAndDate(groupId, date) {
+  const res = await getDb().query(`SELECT * FROM study_sessions WHERE group_id = $1 AND date = $2 ORDER BY id ASC`, [groupId, date]);
+  return res.rows || [];
 }
 
-function updateSession(id, date, startTime, endTime) {
-  return new Promise((resolve, reject) => {
-    getDb().run(
-      `UPDATE study_sessions SET date = ?, start_time = ?, end_time = ? WHERE id = ?`,
-      [date, startTime, endTime, id],
-      function (err) {
-        if (err) return reject(err);
-        getSessionById(id).then(resolve).catch(reject);
-      }
-    );
-  });
+async function updateSession(id, date, startTime, endTime) {
+  await getDb().query(
+    `UPDATE study_sessions SET date = $1, start_time = $2, end_time = $3 WHERE id = $4`,
+    [date, startTime, endTime, id]
+  );
+  return getSessionById(id);
 }
 
-function deleteSession(id) {
-  return new Promise((resolve, reject) => {
-    getDb().run(`DELETE FROM study_sessions WHERE id = ?`, [id], function (err) {
-      if (err) return reject(err);
-      resolve(this.changes > 0);
-    });
-  });
+async function deleteSession(id) {
+  const res = await getDb().query(`DELETE FROM study_sessions WHERE id = $1`, [id]);
+  return res.rowCount > 0;
 }
 
-function createMembership(userId, groupId) {
-  return new Promise((resolve, reject) => {
-    getDb().run(
-      `INSERT INTO group_memberships (user_id, group_id) VALUES (?, ?)`,
-      [userId, groupId],
-      function (err) {
-        if (err) return reject(err);
-        resolve({ id: this.lastID, user_id: userId, group_id: groupId });
-      }
-    );
-  });
+async function createMembership(userId, groupId) {
+  const res = await getDb().query(
+    `INSERT INTO group_memberships (user_id, group_id) VALUES ($1, $2) RETURNING id, user_id, group_id`,
+    [userId, groupId]
+  );
+  return res.rows[0];
 }
 
-function deleteMembership(userId, groupId) {
-  return new Promise((resolve, reject) => {
-    getDb().run(
-      `DELETE FROM group_memberships WHERE user_id = ? AND group_id = ?`,
-      [userId, groupId],
-      function (err) {
-        if (err) return reject(err);
-        resolve(this.changes > 0);
-      }
-    );
-  });
+async function deleteMembership(userId, groupId) {
+  const res = await getDb().query(
+    `DELETE FROM group_memberships WHERE user_id = $1 AND group_id = $2`,
+    [userId, groupId]
+  );
+  return res.rowCount > 0;
 }
 
-function getMembership(userId, groupId) {
-  return new Promise((resolve, reject) => {
-    getDb().get(
-      `SELECT * FROM group_memberships WHERE user_id = ? AND group_id = ?`,
-      [userId, groupId],
-      (err, row) => {
-        if (err) return reject(err);
-        resolve(row || null);
-      }
-    );
-  });
+async function getMembership(userId, groupId) {
+  const res = await getDb().query(
+    `SELECT * FROM group_memberships WHERE user_id = $1 AND group_id = $2`,
+    [userId, groupId]
+  );
+  return res.rows[0] || null;
 }
 
-function getMembershipsByGroup(groupId) {
-  return new Promise((resolve, reject) => {
-    getDb().all(
-      `SELECT * FROM group_memberships WHERE group_id = ?`,
-      [groupId],
-      (err, rows) => {
-        if (err) return reject(err);
-        resolve(rows || []);
-      }
-    );
-  });
+async function getMembershipsByGroup(groupId) {
+  const res = await getDb().query(
+    `SELECT * FROM group_memberships WHERE group_id = $1 ORDER BY id ASC`,
+    [groupId]
+  );
+  return res.rows || [];
 }
 
-function getMembershipsByUser(userId) {
-  return new Promise((resolve, reject) => {
-    getDb().all(
-      `SELECT * FROM group_memberships WHERE user_id = ?`,
-      [userId],
-      (err, rows) => {
-        if (err) return reject(err);
-        resolve(rows || []);
-      }
-    );
-  });
+async function getMembershipsByUser(userId) {
+  const res = await getDb().query(
+    `SELECT * FROM group_memberships WHERE user_id = $1 ORDER BY id ASC`,
+    [userId]
+  );
+  return res.rows || [];
 }
 
-function searchGroupsBySubject(subject) {
-  return new Promise((resolve, reject) => {
-    getDb().all(
-      `SELECT * FROM study_groups WHERE LOWER(subject) LIKE LOWER(?)`,
-      [`%${subject}%`],
-      (err, rows) => {
-        if (err) return reject(err);
-        resolve(rows || []);
-      }
-    );
-  });
+async function searchGroupsBySubject(subject) {
+  const res = await getDb().query(
+    `SELECT * FROM study_groups WHERE LOWER(subject) LIKE LOWER($1) ORDER BY id ASC`,
+    [`%${subject}%`]
+  );
+  return res.rows || [];
 }
 
-function createAuthSession(tokenHash, userId, createdAt, expiresAt) {
-  return new Promise((resolve, reject) => {
-    getDb().run(
-      `INSERT INTO auth_sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)`,
-      [tokenHash, userId, createdAt, expiresAt],
-      function (err) {
-        if (err) return reject(err);
-        resolve({ token_hash: tokenHash, user_id: userId, created_at: createdAt, expires_at: expiresAt });
-      }
-    );
-  });
+async function createAuthSession(tokenHash, userId, createdAt, expiresAt) {
+  await getDb().query(
+    `INSERT INTO auth_sessions (token_hash, user_id, created_at, expires_at) VALUES ($1, $2, $3, $4)`,
+    [tokenHash, userId, createdAt, expiresAt]
+  );
+  return { token_hash: tokenHash, user_id: userId, created_at: createdAt, expires_at: expiresAt };
 }
 
-function getAuthSessionByHash(tokenHash) {
-  return new Promise((resolve, reject) => {
-    getDb().get(
-      `SELECT * FROM auth_sessions WHERE token_hash = ?`,
-      [tokenHash],
-      (err, row) => {
-        if (err) return reject(err);
-        resolve(row || null);
-      }
-    );
-  });
+async function getAuthSessionByHash(tokenHash) {
+  const res = await getDb().query(
+    `SELECT * FROM auth_sessions WHERE token_hash = $1`,
+    [tokenHash]
+  );
+  return res.rows[0] || null;
 }
 
-function deleteAuthSession(tokenHash) {
-  return new Promise((resolve, reject) => {
-    getDb().run(
-      `DELETE FROM auth_sessions WHERE token_hash = ?`,
-      [tokenHash],
-      function (err) {
-        if (err) return reject(err);
-        resolve(this.changes > 0);
-      }
-    );
-  });
+async function deleteAuthSession(tokenHash) {
+  const res = await getDb().query(
+    `DELETE FROM auth_sessions WHERE token_hash = $1`,
+    [tokenHash]
+  );
+  return res.rowCount > 0;
 }
 
 module.exports = {
   getDb,
+  runMigrations,
   initDb,
   closeDb,
   createUser,

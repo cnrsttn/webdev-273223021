@@ -9,6 +9,7 @@ See `SPEC.md` for goals, non-goals and acceptance criteria.
 ## Commands
 - Install: npm install
 - Run: npm start
+- Migrate: npm run migrate
 - Test: npm test
 - Coverage: npm run coverage
 - MCP server: npm run --silent mcp
