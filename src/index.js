@@ -1,7 +1,9 @@
+const { validateStartup } = require('./env');
 const { createApp } = require('./app');
 const dbAccess = require('./db');
 
-const PORT = process.env.PORT || 3000;
+// Validate environment variables before database initialization and server startup
+const { port: PORT } = validateStartup(process.env);
 
 dbAccess.initDb()
   .then(() => {
@@ -14,3 +16,4 @@ dbAccess.initDb()
     console.error('Failed to initialize database:', err);
     process.exit(1);
   });
+

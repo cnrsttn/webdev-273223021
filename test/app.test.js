@@ -9,6 +9,7 @@ const { OAuth2Client } = require('google-auth-library');
 const { createApp } = require('../src/app');
 const dbAccess = require('../src/db');
 const services = require('../src/services');
+const { validateEnv, validateStartup } = require('../src/env');
 
 const TEST_DB = path.join(__dirname, '../test_database.sqlite');
 
@@ -1423,5 +1424,98 @@ test('Study Groups Application Tests', async (t) => {
     await dbAccess.closeDb();
     if (fs.existsSync(TEST_DB)) fs.unlinkSync(TEST_DB);
     if (fs.existsSync(`${TEST_DB}.bak`)) fs.unlinkSync(`${TEST_DB}.bak`);
+  });
+
+  await t.test('Exercise 4 Step 1: Environment startup validation', async (st) => {
+    await st.test('validateEnv accepts default empty environment with port 3000 and optional variables', () => {
+      const result = validateEnv({});
+      assert.strictEqual(result.valid, true);
+      assert.strictEqual(result.port, 3000);
+      assert.deepStrictEqual(result.errors, []);
+
+      // Optional variables like GOOGLE_CLIENT_ID and GEMINI_API_KEY can be absent or present
+      const withOptional = validateEnv({
+        GOOGLE_CLIENT_ID: 'client-id',
+        GEMINI_API_KEY: 'gemini-key',
+        DB_FILE: 'test.sqlite'
+      });
+      assert.strictEqual(withOptional.valid, true);
+      assert.strictEqual(withOptional.port, 3000);
+    });
+
+    await st.test('validateEnv parses valid custom PORT', () => {
+      const result = validateEnv({ PORT: '8080' });
+      assert.strictEqual(result.valid, true);
+      assert.strictEqual(result.port, 8080);
+      assert.deepStrictEqual(result.errors, []);
+    });
+
+    await st.test('validateEnv rejects invalid PORT values', () => {
+      const invalidPorts = ['abc', '0', '-5', '70000', '3000.5', ''];
+      for (const invalid of invalidPorts) {
+        if (invalid === '') {
+          // Empty string defaults to 3000
+          const res = validateEnv({ PORT: invalid });
+          assert.strictEqual(res.valid, true);
+          assert.strictEqual(res.port, 3000);
+          continue;
+        }
+        const res = validateEnv({ PORT: invalid });
+        assert.strictEqual(res.valid, false);
+        assert.ok(res.errors.length > 0);
+        assert.match(res.errors[0], /Invalid PORT/);
+      }
+    });
+
+    await st.test('validateEnv catches missing required variables when specified', () => {
+      const missingResult = validateEnv({}, { required: ['DATABASE_URL'] });
+      assert.strictEqual(missingResult.valid, false);
+      assert.deepStrictEqual(missingResult.errors, ['Missing required environment variable: DATABASE_URL']);
+
+      const whitespaceResult = validateEnv({ DATABASE_URL: '   ' }, { required: ['DATABASE_URL'] });
+      assert.strictEqual(whitespaceResult.valid, false);
+      assert.deepStrictEqual(whitespaceResult.errors, ['Missing required environment variable: DATABASE_URL']);
+
+      const presentResult = validateEnv({ DATABASE_URL: 'postgres://localhost/db' }, { required: ['DATABASE_URL'] });
+      assert.strictEqual(presentResult.valid, true);
+      assert.deepStrictEqual(presentResult.errors, []);
+    });
+
+    await st.test('validateStartup throws when invalid and exitOnError is false', () => {
+      assert.throws(() => {
+        validateStartup({ PORT: 'not-a-port' }, { exitOnError: false });
+      }, /Startup validation failed:[\s\S]*Invalid PORT/);
+
+      assert.throws(() => {
+        validateStartup({}, { required: ['DATABASE_URL'], exitOnError: false });
+      }, /Startup validation failed:[\s\S]*Missing required environment variable: DATABASE_URL/);
+
+      const valid = validateStartup({ PORT: '4000' }, { exitOnError: false });
+      assert.strictEqual(valid.port, 4000);
+    });
+
+    await st.test('validateStartup logs error and calls process.exit(1) on failure by default', () => {
+      const origExit = process.exit;
+      const origError = console.error;
+      let exitCode = null;
+      let loggedMessage = '';
+
+      process.exit = (code) => {
+        exitCode = code;
+      };
+      console.error = (msg) => {
+        loggedMessage += msg + '\n';
+      };
+
+      try {
+        validateStartup({ PORT: 'invalid-port' });
+        assert.strictEqual(exitCode, 1);
+        assert.match(loggedMessage, /Startup validation failed/);
+        assert.match(loggedMessage, /Invalid PORT/);
+      } finally {
+        process.exit = origExit;
+        console.error = origError;
+      }
+    });
   });
 });
