@@ -1787,4 +1787,27 @@ test('Study Groups Application Tests', async (t) => {
       });
     });
   });
+
+  await t.test('Exercise 4 Step 10: Database failure handling and retry resilience', async () => {
+    await dbAccess.closeDb();
+    const origUrl = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = 'postgresql://invalid:invalid@localhost:59999/nonexistent';
+
+    const app = createApp();
+    const server = http.createServer(app);
+    await new Promise((resolve) => server.listen(0, resolve));
+    const port = server.address().port;
+    const baseUrl = `http://localhost:${port}`;
+
+    try {
+      const healthRes = await fetch(`${baseUrl}/health`);
+      assert.strictEqual(healthRes.status, 503);
+      const healthData = await healthRes.json();
+      assert.deepStrictEqual(healthData, { status: 'error', db: 'down' });
+    } finally {
+      server.close();
+      process.env.DATABASE_URL = origUrl;
+      await dbAccess.closeDb();
+    }
+  });
 });
