@@ -1,66 +1,63 @@
 # UI checklist
 
-<!-- Exercise 4 hands this in. Tick an item only when you have checked it, and replace
-     the "how I checked" line with what you actually did. An unticked box is not a
-     failure: it is a gap you then write into READINESS.md. A ticked box you cannot
-     demonstrate at the defence is worse than an unticked one. -->
-
-"Modern" is not a style. It is a short list of things a user notices when they are
-missing: the screen tells you what is happening, you can get through it with a keyboard,
-the text is readable, and nothing jumps around while it loads.
+The checks below used the updated HTML files in headless Chromium with Playwright and synthetic API responses. They cover the application controls. Google’s hosted sign-in widget, real account sessions and live provider availability were outside this test. The screenshots are local examples. [Test setup and observations](ui/README.md)
 
 ## Layout and typography
 
-- [ ] **One spacing scale and one type scale.** Sizes come from a small set of design tokens, not from numbers typed where they were needed.
-  - how I checked:
-- [ ] **Responsive at 380, 768 and 1280 pixels wide.** No horizontal scrollbar, no text running under another element.
-  - how I checked:
-- [ ] **Nothing jumps while the page loads.** Images and cards reserve their space before their content arrives.
-  - how I checked:
+- [x] **One spacing scale and one type scale.**
+  - How I checked: Compared the CSS variables in both pages. Cards and forms use the same spacing steps from 4 to 32 px and four text sizes from 0.875 to 1.5 rem.
+- [x] **Responsive at 380, 768 and 1280 pixels wide.**
+  - How I checked: At each width, Chromium reported no horizontal document overflow on login, registration, group results and session forms. The visible controls on login, results and the open session list had no overlapping rectangles.
+- [x] **Stable initial loading layout.**
+  - How I checked: Held the first groups request open. The header, form cards, search toolbar and top of the results area had the same vertical positions before and after the response at all three widths. The login page reserves space for the Google button. Its external rendering was not measured.
 
-## The four states, on every screen
+## The four states
 
-A screen that only handles "it worked" is a screen that lies to the user on the day it matters.
-
-- [ ] **Loading.** Something tells the user the app is working, within about 100 ms.
-  - how I checked:
-- [ ] **Empty.** The screen says what this list is for and what to do next, instead of showing nothing.
-  - how I checked:
-- [ ] **Error.** A sentence a person can read. Never a raw JSON body, never a stack trace, never just "Error".
-  - how I checked:
-- [ ] **Success.** The user can see that what they did took effect, without reloading the page to find out.
-  - how I checked:
+- [x] **Loading.**
+  - How I checked: Submitted a subject search. The loading message appeared in the DOM within 1 ms in the local runs. This measures the DOM change, not network or paint time.
+- [x] **Empty.**
+  - How I checked: Returned an empty list for Geology. The page explained how to change the subject or clear the search.
+- [x] **Error.**
+  - How I checked: Returned HTTP 503 with a diagnostic string. The page displayed a short message and Retry. The diagnostic string was absent from the HTML.
+- [x] **Success.**
+  - How I checked: Retried the failed search with a matching response and saw the group card. Joining the group updated the membership badge without a page reload.
 
 ## Keyboard and accessibility
 
-- [ ] **The main flow works with the keyboard alone.** Sign in, do the core action, sign out, without touching the mouse.
-  - how I checked:
-- [ ] **The focused element is visible.** A `:focus-visible` outline that is not switched off.
-  - how I checked:
-- [ ] **Text contrast is at least 4.5:1.** Name the tool you measured with.
-  - how I checked:
-- [ ] **Every input has a label** a screen reader reads, not just placeholder text.
-  - how I checked:
-- [ ] **The page has a correct `<title>` and `lang`.**
-  - how I checked:
-- [ ] **Touch targets are at least 44 pixels.**
-  - how I checked:
+- [x] **Keyboard-only main flow.**
+  - How I checked: Used Tab, typing and Enter to sign in with a simulated account, join a group and sign out at each width.
+- [x] **Visible focus.**
+  - How I checked: During keyboard navigation, the focused controls had a solid outline. Both stylesheets define a 3 px purple focus ring.
+- [x] **Text contrast of at least 4.5 to 1.**
+  - How I checked: A Python script applied the WCAG relative luminance formula to 12 stylesheet pairs. The lowest measured ratio was 5.95 to 1 for #075cb6 on #eff5fc.
+- [x] **Inputs have associated labels.**
+  - How I checked: Inspected the labels property of visible inputs and textareas on both account forms, the group and search forms, and session creation and editing. This checks label associations, not a full screen reader session.
+- [x] **Page titles and language.**
+  - How I checked: Chromium reported English (en) on both pages. The titles were “Study Groups - Login / Register” and “Study Groups & Sessions”.
+- [x] **Touch targets of at least 44 pixels.**
+  - How I checked: Measured offsetWidth and offsetHeight for visible app buttons, textareas and inputs in the sampled views. Both dimensions were at least 44 CSS pixels. The external Google button was excluded.
 
 ## The model feature
 
-- [ ] **It shows that it is thinking.** A model call is slow and a free service may have been asleep; a frozen button is the worst possible answer.
-  - how I checked:
-- [ ] **It shows when it failed,** and the rest of the screen still works.
-  - how I checked:
-- [ ] **The user can tell the model's suggestion from a fact.** It is labelled as a suggestion, not presented as data the app knows.
-  - how I checked:
+- [x] **Pending response.**
+  - How I checked: Held the recommendation response open and saw “Finding suggestions for you…” under the subject field.
+- [x] **Failure and continued use.**
+  - How I checked: A fallback response displayed the subject matching notice. A separate simulated HTTP 503 displayed an error, and group search still worked.
+- [x] **Suggestions are labelled.**
+  - How I checked: Compared the AI and fallback rendering paths. AI results identify Gemini and advise checking details. Fallback results explain that the app used subject matching.
 
 ## Decisions
 
-- [ ] **Dark mode, or a written decision not to have one.**
-  - what I decided and why:
+- [x] **Light theme only.**
+  - What I decided and why: Keep a single light palette for this release. A second palette would need its own checks for focus, field borders, error messages and badges.
 
 ## Evidence
 
-<!-- Screenshots of at least the four states of one screen, and of the model feature
-     thinking and failing. A link to them is enough; they do not have to be in the repo. -->
+Local Chromium captures with simulated responses. The fallback image shows how the UI handles a fallback payload. It does not establish that a live provider request failed.
+
+![Group search in progress](ui/loading.png)
+![No groups match Geology](ui/empty.png)
+![Group search error with Retry](ui/error.png)
+![Successful search after retry](ui/success.png)
+![Waiting for recommendations](ui/ai-loading.png)
+![AI unavailable and subject matching enabled](ui/ai-failure.png)
