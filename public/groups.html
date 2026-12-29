@@ -6,88 +6,96 @@
   <title>Study Groups & Sessions</title>
   <style>
     :root {
-      --primary: #0066cc;
-      --primary-hover: #0052a3;
-      --danger: #d9534f;
-      --danger-hover: #c9302c;
-      --success: #5cb85c;
-      --success-hover: #4cae4c;
-      --bg: #f4f6f9;
-      --card-bg: #ffffff;
-      --text: #333333;
-      --text-muted: #666666;
-      --border: #e2e8f0;
-      --radius: 8px;
+      --xs: 4px; --sm: 8px; --md: 12px; --lg: 16px; --xl: 24px; --xxl: 32px;
+      --small: .875rem; --base: 1rem; --section: 1.125rem; --title: 1.5rem;
+      --blue: #075cb6; --ink: #172942; --muted: #46596f; --red: #a32032;
+      --line: #d7e1ed; --green: #116642; --wash: #eff5fc;
     }
-    body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 20px; line-height: 1.5; }
-    .header { display: flex; justify-content: space-between; align-items: center; max-width: 900px; margin: 0 auto 20px auto; background: var(--card-bg); padding: 15px 25px; border-radius: var(--radius); box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
-    h1 { margin: 0; color: var(--text); font-size: 24px; }
-    .btn { background: var(--danger); color: white; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 14px; transition: background 0.2s; }
-    .btn:hover { background: var(--danger-hover); }
-    .btn-primary { background: var(--primary); }
-    .btn-primary:hover { background: var(--primary-hover); }
-    .btn-secondary { background: #6c757d; color: white; }
-    .btn-secondary:hover { background: #5a6268; }
-    .btn-success { background: var(--success); color: white; }
-    .btn-success:hover { background: var(--success-hover); }
-    .container { max-width: 900px; margin: 0 auto; }
-    .card { background: var(--card-bg); padding: 20px 25px; margin-bottom: 20px; border-radius: var(--radius); box-shadow: 0 2px 6px rgba(0,0,0,0.05); border: 1px solid var(--border); }
-    .group-card { background: var(--card-bg); padding: 20px 25px; margin-bottom: 20px; border-radius: var(--radius); box-shadow: 0 2px 6px rgba(0,0,0,0.05); border: 1px solid var(--border); }
-    .group-card h3 { margin: 10px 0 8px 0; color: var(--primary); font-size: 20px; }
-    .group-header-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; flex-wrap: wrap; gap: 10px; }
-    .group-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 15px; padding-top: 12px; border-top: 1px solid var(--border); }
-    .subject { display: inline-block; background: #eef2f7; color: var(--text); padding: 4px 10px; border-radius: 4px; font-size: 12px; font-weight: bold; }
-    .badge { display: inline-block; padding: 3px 8px; border-radius: 12px; font-size: 11px; font-weight: bold; text-transform: uppercase; }
-    .badge-member { background: #d4edda; color: #155724; }
-    .badge-not-member { background: #e2e8f0; color: #4a5568; }
-
-    /* Toolbar & Forms */
-    .toolbar { display: flex; gap: 15px; margin-bottom: 20px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
-    .search-form { display: flex; gap: 8px; flex: 1; min-width: 280px; }
-    .search-form input { flex: 1; padding: 8px 12px; border: 1px solid var(--border); border-radius: 4px; font-size: 14px; }
-    .form-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 12px; }
-    .form-group { display: flex; flex-direction: column; gap: 4px; }
-    .form-group label { font-size: 13px; font-weight: 500; color: var(--text-muted); }
-    .form-group input, .form-group textarea { padding: 8px 12px; border: 1px solid var(--border); border-radius: 4px; font-size: 14px; font-family: inherit; }
-    .form-group textarea { resize: vertical; min-height: 60px; }
-
-    /* Sessions Section */
-    .sessions-section { margin-top: 15px; border-top: 1px solid var(--border); padding-top: 15px; }
-    .sessions-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-    .sessions-header h4 { margin: 0; font-size: 16px; color: var(--text); }
-
-    .sessions-list { list-style: none; padding: 0; margin: 0 0 15px 0; }
-    .session-item { background: #fafbfc; border: 1px solid var(--border); padding: 12px 15px; border-radius: 6px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
-    .session-info { font-size: 14px; }
-    .session-actions button { background: none; border: 1px solid var(--border); padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 12px; margin-left: 5px; }
-    .session-actions button:hover { background: #edf2f7; }
-    .session-actions button.delete-btn { color: var(--danger); border-color: #f5c6cb; }
-
-    /* States */
-    .sessions-state { padding: 20px; text-align: center; border-radius: 6px; font-size: 14px; margin-bottom: 15px; }
-    .sessions-state.loading { background: #edf2f7; color: var(--text-muted); }
-    .sessions-state.empty { background: #fffdf0; border: 1px dashed #ffeeba; color: #856404; }
-    .sessions-state.error { background: #f8d7da; border: 1px solid #f5c6cb; color: #721c24; }
-
-    .session-form { background: #f8fafc; padding: 12px 15px; border-radius: 6px; border: 1px solid var(--border); display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-    .session-form input { padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px; font-size: 14px; }
-    .session-form label { font-size: 13px; font-weight: 500; color: var(--text-muted); display: flex; flex-direction: column; gap: 2px; }
-
-    .error-banner { background: #f8d7da; color: #721c24; padding: 12px 20px; border-radius: var(--radius); margin-bottom: 20px; border: 1px solid #f5c6cb; }
-    .success-banner { background: #d4edda; color: #155724; padding: 12px 20px; border-radius: var(--radius); margin-bottom: 20px; border: 1px solid #c3e6cb; }
+    * { box-sizing: border-box; min-width: 0; }
+    body { font: var(--base)/1.5 system-ui,sans-serif; margin: 0; padding: var(--xl) var(--lg);
+      background: #f4f6fa; color: var(--ink); overflow-wrap: anywhere; }
+    h1,h2,h3,h4,p { margin: 0; }
+    h1 { font-size: var(--title); line-height: 1.25; }
+    h2,h3 { font-size: var(--section); }
+    h2 { margin-bottom: var(--md); color: var(--blue); }
+    .card,.group-card,.header { background: white; border: 1px solid var(--line); border-radius: var(--md);
+      padding: var(--xl); box-shadow: 0 2px 6px #183a6209; }
+    label { display: block; font-size: var(--small); font-weight: 600; }
+    input,textarea,button { min-height: 44px; min-width: 44px; border-radius: var(--sm); font: inherit; }
+    input,textarea { display: block; width: 100%; color: var(--ink); background: white;
+      border: 1px solid #71849b; padding: var(--sm) var(--md); margin-top: var(--xs); }
+    input::placeholder, textarea::placeholder { color: #536479; opacity: 1; }
+    textarea { resize: vertical; }
+    button { cursor: pointer; border: 0; padding: var(--sm) var(--lg); font-size: var(--small);
+      font-weight: 650; color: white; background: var(--blue); }
+    button:hover { filter: brightness(.9); }
+    button:disabled { cursor: wait; }
+    :focus-visible { outline: 3px solid #8532a8; outline-offset: 3px; }
+    .error,.error-banner { color: var(--red); }
+    @media (max-width: 560px) {
+      body { padding: var(--md); }
+      .card,.header,.group-card { padding: var(--lg); }
+      h1 { font-size: var(--section); }
+    }
+    .header,.container { margin: auto; max-width: 950px; }
+    .container,#main-container { display: grid; gap: var(--lg); }
+    .header,.group-header-row,.group-actions,.session-item,.session-actions,.search-form {
+      display: flex; align-items: center; gap: var(--sm); flex-wrap: wrap; }
+    .header,.group-header-row,.group-actions,.session-item { justify-content: space-between; }
+    .header { margin-bottom: var(--lg); flex-wrap: nowrap; padding-block: var(--lg); }
+    .header button { flex-shrink: 0; }
+    .header button,.delete-btn { background: var(--red); }
+    .btn-success { background: var(--green); }
+    .btn-secondary { background: var(--muted); }
+    .form-grid,.suggestions { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,260px),1fr)); gap: var(--md); }
+    .form-group:has(textarea) { margin-block: var(--md); }
+    .search-form { align-items: end; }
+    .search-form input { flex: 1 1 240px; }
+    .search-form button { flex: 0 1 auto; }
+    #main-container { align-content: start; min-height: 216px; }
+    #rec-container { margin-top: var(--md); min-height: 56px; }
+    .sessions-state,.notice,.error-banner,.success-banner { padding: var(--lg); background: var(--wash);
+      border-radius: var(--sm); font-size: var(--small); color: var(--muted); }
+    .error,.error-banner { background: #fff0ef; color: var(--red); }
+    .success-banner,.badge-member { background: #e2f6ec; color: var(--green); }
+    .notice { margin-bottom: var(--md); color: var(--blue); }
+    .fallback { background: #fff4d8; color: #754600; }
+    .suggestions article,.session-form { border: 1px solid var(--line); border-radius: var(--sm); padding: var(--md); }
+    .suggestions p,.session-info { font-size: var(--small); }
+    .subject { color: var(--blue); font-size: var(--small); font-weight: 650; }
+    .badge { padding: var(--xs) var(--sm); font-size: var(--small); border-radius: var(--lg); }
+    .badge-not-member { color: var(--muted); background: var(--wash); }
+    .group-header-row { margin-bottom: var(--sm); }
+    p { margin-top: var(--xs); color: var(--muted); }
+    .group-actions { margin-top: var(--lg); }
+    .sessions-section > div,.session-form { margin-top: var(--lg); }
+    .session-form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--md); }
+    .session-form label { flex: 1 1 150px; }
+    .sessions-list { padding: 0; list-style: none; }
+    .session-item { padding-block: var(--md); border-top: 1px solid var(--line); }
+    .session-item form { width: 100%; }
+    #alert-container:empty { display: none; }
+    #alert-container { position: fixed; z-index: 1; bottom: var(--lg); right: var(--lg); max-width: calc(100% - var(--xxl)); box-shadow: 0 2px 12px #17294225; }
+    .sessions-state + button { margin-top: var(--sm); }
+    @media (max-width: 600px) {
+      .search-form input { flex-basis: 100%; }
+      .search-form button { flex: 1; }
+      .group-actions button { padding-inline: var(--sm); }
+      .session-form label:first-child { flex-basis: 100%; }
+    }
   </style>
 </head>
 <body>
   <div class="header">
     <h1>Study Groups & Sessions</h1>
-    <button class="btn" onclick="logout()">Sign Out</button>
+    <button class="btn" onclick="withPending(this, () => logout())">Sign Out</button>
   </div>
 
-  <div class="container">
+  <main class="container">
     <!-- Create Group Card -->
     <div class="card">
-      <h3 style="margin-top: 0; color: var(--primary); font-size: 18px; margin-bottom: 12px;">Create New Study Group</h3>
-      <form onsubmit="createGroup(event)">
+      <h2>Create New Study Group</h2>
+      <form onsubmit="event.preventDefault(); withPending(this.querySelector('button[type=submit]'), () => createGroup(event))">
         <div class="form-grid">
           <div class="form-group">
             <label for="group-name">Group Name</label>
@@ -98,7 +106,7 @@
             <input type="text" id="group-subject" name="subject" required placeholder="e.g. Mathematics">
           </div>
         </div>
-        <div class="form-group" style="margin-bottom: 12px;">
+        <div class="form-group">
           <label for="group-desc">Description</label>
           <textarea id="group-desc" name="description" required placeholder="What is this study group about?"></textarea>
         </div>
@@ -108,32 +116,34 @@
 
     <!-- AI Recommendations Card -->
     <div class="card">
-      <h3 style="margin-top: 0; color: var(--primary); font-size: 18px; margin-bottom: 12px;">AI Study Group Recommendations</h3>
-      <form class="search-form" onsubmit="getRecommendations(event)" style="margin-bottom: 15px;">
-        <input type="text" id="rec-subject-input" required placeholder="Enter subject for AI recommendations (e.g. Mathematics)...">
+      <h2>AI Study Group Recommendations</h2>
+      <label for="rec-subject-input">Subject for suggestions</label>
+      <form class="search-form" onsubmit="getRecommendations(event)">
+        <input type="text" id="rec-subject-input" required placeholder="e.g. Mathematics">
         <button type="submit" class="btn btn-primary">Get Recommendations</button>
       </form>
-      <div id="rec-container">
-        <div class="sessions-state" style="background: #edf2f7; color: var(--text-muted);">Enter a subject above and click Get Recommendations.</div>
+      <div id="rec-container" role="status">
+        <div class="sessions-state">Enter a subject above and click Get Recommendations.</div>
       </div>
     </div>
 
     <!-- Search Toolbar -->
-    <div class="toolbar">
+    <div class="toolbar card">
+      <label for="search-input">Search groups by subject</label>
       <form class="search-form" onsubmit="handleSearch(event)">
-        <input type="text" id="search-input" placeholder="Search groups by subject (e.g. Mathematics)...">
+        <input type="text" id="search-input" placeholder="e.g. Mathematics">
         <button type="submit" class="btn btn-primary">Search</button>
         <button type="button" class="btn btn-secondary" onclick="clearSearch()">Clear</button>
       </form>
     </div>
 
-    <div id="alert-container"></div>
+    <div id="alert-container" role="status"></div>
 
     <!-- Main Groups Container -->
-    <div id="main-container">
+    <div id="main-container" aria-live="polite">
       <div class="sessions-state loading">Loading study groups...</div>
     </div>
-  </div>
+  </main>
 
   <script>
     let currentUser = null;
@@ -148,10 +158,12 @@
       } catch (e) {
         currentUser = null;
       }
-      await loadGroups();
+      if (searchVersion === 0) await loadGroups();
     }
 
+    let searchVersion = 0;
     async function loadGroups(subject = '') {
+      const version = ++searchVersion;
       currentSearchSubject = subject;
       const container = document.getElementById('main-container');
       container.innerHTML = '<div class="sessions-state loading">Loading study groups...</div>';
@@ -167,10 +179,10 @@
             window.location.href = '/login';
             return;
           }
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || 'Failed to load study groups');
+          throw requestError(res.status);
         }
         const groups = await res.json();
+        if (version !== searchVersion) return;
 
         if (groups.length === 0) {
           container.innerHTML = `
@@ -194,11 +206,11 @@
             <div class="group-actions">
               <div>
                 ${g.is_member 
-                  ? `<button class="btn btn-secondary" style="font-size: 13px; padding: 6px 12px;" onclick="leaveGroup(${g.id})">Leave Group</button>`
-                  : `<button class="btn btn-primary" style="font-size: 13px; padding: 6px 12px;" onclick="joinGroup(${g.id})">Join Group</button>`
+                  ? `<button class="btn btn-secondary" onclick="withPending(this, () => leaveGroup(${g.id}))">Leave Group</button>`
+                  : `<button class="btn btn-primary" onclick="withPending(this, () => joinGroup(${g.id}))">Join Group</button>`
                 }
               </div>
-              <button class="btn btn-primary" style="padding: 6px 12px; font-size: 13px; background: #4a5568;" onclick="toggleSessions(${g.id})">Toggle Sessions</button>
+              <button class="btn btn-primary" aria-expanded="false" aria-controls="sessions-container-${g.id}" onclick="toggleSessions(${g.id})">Toggle Sessions</button>
             </div>
 
             <div class="sessions-section">
@@ -209,12 +221,13 @@
           </div>
         `).join('');
       } catch (err) {
+        if (version !== searchVersion) return;
         container.innerHTML = `
           <div class="sessions-state error">
             <strong>Error loading study groups.</strong><br>
-            ${escapeHtml(err.message)}
+            Check your connection and retry.
           </div>
-          <button class="btn btn-primary" style="margin-top: 10px;" onclick="loadGroups(currentSearchSubject)">Retry</button>
+          <button class="btn btn-primary" onclick="loadGroups(currentSearchSubject)">Retry</button>
         `;
       }
     }
@@ -236,14 +249,15 @@
           body: JSON.stringify(data)
         });
         if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || 'Failed to create group');
+          throw requestError(res.status);
         }
         form.reset();
+        document.getElementById('search-input').value = '';
+        currentSearchSubject = '';
         showAlert('Study group created successfully!', 'success');
         await loadGroups(currentSearchSubject);
       } catch (err) {
-        showAlert('Error creating group: ' + err.message, 'error');
+        showAlert('Error creating group: ' + (err instanceof TypeError ? 'Check your connection and retry.' : err.message), 'error');
       }
     }
 
@@ -253,12 +267,12 @@
           method: 'POST'
         });
         if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || 'Failed to join group');
+          throw requestError(res.status);
         }
+        updateSuggestionMembership(groupId, true);
         await loadGroups(currentSearchSubject);
       } catch (err) {
-        showAlert('Error joining group: ' + err.message, 'error');
+        showAlert('Error joining group: ' + (err instanceof TypeError ? 'Check your connection and retry.' : err.message), 'error');
       }
     }
 
@@ -268,12 +282,21 @@
           method: 'DELETE'
         });
         if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || 'Failed to leave group');
+          throw requestError(res.status);
         }
+        updateSuggestionMembership(groupId, false);
         await loadGroups(currentSearchSubject);
       } catch (err) {
-        showAlert('Error leaving group: ' + err.message, 'error');
+        showAlert('Error leaving group: ' + (err instanceof TypeError ? 'Check your connection and retry.' : err.message), 'error');
+      }
+    }
+
+    function updateSuggestionMembership(groupId, joined) {
+      for (const card of document.querySelectorAll('.suggestions article')) {
+        if (card.dataset.groupId !== String(groupId)) continue;
+        const badge = card.querySelector('.badge');
+        badge.textContent = joined ? 'Member' : 'Not a member';
+        badge.className = joined ? 'badge badge-member' : 'badge badge-not-member';
       }
     }
 
@@ -281,74 +304,43 @@
       event.preventDefault();
       const subject = document.getElementById('rec-subject-input').value.trim();
       const container = document.getElementById('rec-container');
-
+      const button = event.target.querySelector('button');
+      if (button.disabled) return;
       if (!subject) {
-        container.innerHTML = '<div class="sessions-state error">Please enter a subject.</div>';
+        container.textContent = 'Enter a subject first.';
         return;
       }
-
-      container.innerHTML = '<div class="sessions-state loading">Fetching recommendations...</div>';
-
+      button.disabled = true;
+      container.innerHTML = '<div class="sessions-state loading">Finding suggestions for you…</div>';
       try {
-        const res = await fetch(`/api/recommendations?subject=${encodeURIComponent(subject)}`);
-        if (!res.ok) {
-          if (res.status === 401) {
-            window.location.href = '/login';
-            return;
-          }
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || 'Failed to fetch recommendations');
-        }
-        const data = await res.json();
-        const recommendations = data.recommendations || [];
-        const source = data.source || 'fallback';
-
-        if (recommendations.length === 0) {
-          container.innerHTML = `
-            <div class="sessions-state empty">
-              <strong>No recommendations found for "${escapeHtml(subject)}".</strong>
-            </div>
-          `;
+        const res = await fetch('/api/recommendations?subject=' + encodeURIComponent(subject));
+        if (res.status === 401) {
+          window.location.href = '/login';
           return;
         }
-
-        const sourceBadge = source === 'ai'
-          ? '<span class="badge" style="background: #d4edda; color: #155724; margin-bottom: 10px;">Source: AI (Gemini)</span>'
-          : '<span class="badge" style="background: #fff3cd; color: #856404; margin-bottom: 10px;">Source: Fallback</span>';
-
-        container.innerHTML = `
-          <div>${sourceBadge}</div>
-          <div style="display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));">
-            ${recommendations.map(r => `
-              <div style="background: #f8fafc; border: 1px solid var(--border); padding: 15px; border-radius: 6px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                  <span class="subject">${escapeHtml(r.subject)}</span>
-                  <span class="badge ${r.is_member ? 'badge-member' : 'badge-not-member'}">${r.is_member ? 'Member' : 'Not a member'}</span>
-                </div>
-                <h4 style="margin: 6px 0; color: var(--primary); font-size: 16px;" id="rec-name-${r.id}"></h4>
-                <p style="margin: 4px 0 8px 0; font-size: 14px;" id="rec-desc-${r.id}"></p>
-                <p style="margin: 0; font-size: 13px; color: var(--text-muted); font-style: italic;" id="rec-exp-${r.id}"></p>
-              </div>
-            `).join('')}
-          </div>
-        `;
-
-        recommendations.forEach(r => {
-          const nameEl = document.getElementById(`rec-name-${r.id}`);
-          const descEl = document.getElementById(`rec-desc-${r.id}`);
-          const expEl = document.getElementById(`rec-exp-${r.id}`);
-          if (nameEl) nameEl.textContent = r.name;
-          if (descEl) descEl.textContent = r.description;
-          if (expEl) expEl.textContent = `Explanation: ${r.explanation}`;
-        });
-
-      } catch (err) {
-        container.innerHTML = `
-          <div class="sessions-state error">
-            <strong>Error fetching recommendations.</strong><br>
-            ${escapeHtml(err.message)}
-          </div>
-        `;
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        if (!Array.isArray(data.recommendations)) throw new Error();
+        const ai = data.source === 'ai';
+        const notice = ai
+          ? 'AI suggestions from Gemini. Check the group details before joining.'
+          : 'AI suggestions are unavailable. Using subject matching instead.';
+        const cards = data.recommendations.map(r => `
+          <article data-group-id="${escapeHtml(r.id)}">
+            <div class="group-header-row">
+              <span class="subject">${escapeHtml(r.subject)}</span>
+              <span class="badge ${r.is_member ? 'badge-member' : 'badge-not-member'}">${r.is_member ? 'Member' : 'Not a member'}</span>
+            </div>
+            <h3>${escapeHtml(r.name)}</h3>
+            <p>${escapeHtml(r.description)}</p>
+            <p><strong>Why suggested?</strong> ${escapeHtml(r.explanation)}</p>
+          </article>`).join('');
+        container.innerHTML = `<div class="notice ${ai ? '' : 'fallback'}">${notice}</div>
+          <div class="suggestions">${cards || '<p>No matching suggestions. Try another subject.</p>'}</div>`;
+      } catch {
+        container.innerHTML = '<div class="sessions-state error">Could not load suggestions. Try again or search for a group below.</div>';
+      } finally {
+        button.disabled = false;
       }
     }
 
@@ -363,17 +355,32 @@
       loadGroups('');
     }
 
+    function requestError(status) {
+      const messages = {
+        400: 'Check the form fields and times.',
+        401: 'Your session expired. Sign in again.',
+        403: 'You do not have permission for this action.',
+        404: 'This item is no longer available.',
+        409: 'This conflicts with an existing entry. Check the group or time slot.'
+      };
+      return new Error(messages[status] || 'Service unavailable. Try again shortly.');
+    }
+
+    let alertTimer;
     function showAlert(message, type = 'success') {
       const alertContainer = document.getElementById('alert-container');
       const className = type === 'success' ? 'success-banner' : 'error-banner';
       alertContainer.innerHTML = `<div class="${className}">${escapeHtml(message)}</div>`;
-      setTimeout(() => {
+      clearTimeout(alertTimer);
+      alertTimer = setTimeout(() => {
         alertContainer.innerHTML = '';
       }, 4000);
     }
 
     async function toggleSessions(groupId) {
       const container = document.getElementById(`sessions-container-${groupId}`);
+      document.querySelector('[aria-controls="sessions-container-' + groupId + '"]')
+        .setAttribute('aria-expanded', String(container.style.display !== 'block'));
       if (container.style.display === 'none' || !container.style.display) {
         container.style.display = 'block';
         await loadSessions(groupId);
@@ -389,8 +396,7 @@
       try {
         const res = await fetch(`/api/groups/${groupId}/sessions`);
         if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || `Request failed with status ${res.status}`);
+          throw requestError(res.status);
         }
         const sessions = await res.json();
 
@@ -413,12 +419,12 @@
                 <li class="session-item" id="session-row-${s.id}">
                   <div class="session-info">
                     <strong>Date:</strong> ${escapeHtml(s.date)} | <strong>Time:</strong> ${escapeHtml(s.start_time)} - ${escapeHtml(s.end_time)}
-                    ${isCreator ? '' : '<span style="color: #666; font-size: 12px; margin-left: 8px;">(Read-only)</span>'}
+                    ${isCreator ? '' : '<span>(Read-only)</span>'}
                   </div>
                   <div class="session-actions">
                     ${isCreator ? `
                       <button onclick="startEditSession(${groupId}, ${s.id}, '${escapeHtml(s.date)}', '${escapeHtml(s.start_time)}', '${escapeHtml(s.end_time)}')">Edit</button>
-                      <button class="delete-btn" onclick="deleteSession(${groupId}, ${s.id})">Delete</button>
+                      <button class="delete-btn" onclick="withPending(this, () => deleteSession(${groupId}, ${s.id}))">Delete</button>
                     ` : ''}
                   </div>
                 </li>
@@ -431,9 +437,9 @@
         container.innerHTML = `
           <div class="sessions-state error">
             <strong>Failed to load study sessions.</strong><br>
-            ${escapeHtml(err.message || 'Please check your connection and try again.')}
+            Check your connection and retry.
           </div>
-          <button class="btn btn-primary" style="margin-top: 10px; font-size: 12px;" onclick="loadSessions(${groupId})">Retry</button>
+          <button class="btn btn-primary" onclick="loadSessions(${groupId})">Retry</button>
         `;
       }
     }
@@ -446,7 +452,7 @@
       const todayStr = `${year}-${month}-${day}`;
 
       return `
-        <form class="session-form" onsubmit="createSession(event, ${groupId})">
+        <form class="session-form" onsubmit="event.preventDefault(); withPending(this.querySelector('button[type=submit]'), () => createSession(event, ${groupId}))">
           <label>Date
             <input type="date" name="date" required value="${todayStr}">
           </label>
@@ -456,7 +462,7 @@
           <label>End Time
             <input type="time" name="endTime" required value="12:00">
           </label>
-          <button type="submit" class="btn btn-primary" style="padding: 6px 12px; font-size: 13px;">Add Session</button>
+          <button type="submit" class="btn btn-primary">Add Session</button>
         </form>
       `;
     }
@@ -465,7 +471,7 @@
       const row = document.getElementById(`session-row-${sessionId}`);
       if (!row) return;
       row.innerHTML = `
-        <form class="session-form" style="width: 100%; margin: 0; background: #fff;" onsubmit="saveEditSession(event, ${groupId}, ${sessionId})">
+        <form class="session-form" onsubmit="event.preventDefault(); withPending(this.querySelector('button[type=submit]'), () => saveEditSession(event, ${groupId}, ${sessionId}))">
           <label>Date
             <input type="date" name="date" required value="${escapeHtml(date)}">
           </label>
@@ -475,9 +481,9 @@
           <label>End Time
             <input type="time" name="endTime" required value="${escapeHtml(endTime)}">
           </label>
-          <div style="display: flex; gap: 5px; margin-top: auto;">
-            <button type="submit" class="btn btn-primary" style="padding: 6px 12px; font-size: 13px;">Save</button>
-            <button type="button" class="btn" style="padding: 6px 12px; font-size: 13px; background: #6c757d;" onclick="loadSessions(${groupId})">Cancel</button>
+          <div class="session-actions">
+            <button type="submit" class="btn btn-primary">Save</button>
+            <button type="button" class="btn" onclick="loadSessions(${groupId})">Cancel</button>
           </div>
         </form>
       `;
@@ -500,12 +506,11 @@
           body: JSON.stringify(data)
         });
         if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || 'Failed to update session');
+          throw requestError(res.status);
         }
         await loadSessions(groupId);
       } catch (err) {
-        alert('Error: ' + err.message);
+        alert('Error: ' + (err instanceof TypeError ? 'Check your connection and retry.' : err.message));
       }
     }
 
@@ -526,12 +531,11 @@
           body: JSON.stringify(data)
         });
         if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || 'Failed to create session');
+          throw requestError(res.status);
         }
         await loadSessions(groupId);
       } catch (err) {
-        alert('Error: ' + err.message);
+        alert('Error: ' + (err instanceof TypeError ? 'Check your connection and retry.' : err.message));
       }
     }
 
@@ -542,23 +546,39 @@
           method: 'DELETE'
         });
         if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || 'Failed to delete session');
+          throw requestError(res.status);
         }
         await loadSessions(groupId);
       } catch (err) {
-        alert('Error: ' + err.message);
+        alert('Error: ' + (err instanceof TypeError ? 'Check your connection and retry.' : err.message));
       }
     }
 
     async function logout() {
-      await fetch('/api/logout', { method: 'POST' });
-      window.location.href = '/login';
+      try {
+        const res = await fetch('/api/logout', { method: 'POST' });
+        if (!res.ok) throw new Error();
+        window.location.href = '/login';
+      } catch {
+        showAlert('Could not sign out. Reconnect and try again.', 'error');
+      }
     }
 
     function escapeHtml(str) {
       if (!str) return '';
       return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+    }
+
+    async function withPending(button, action) {
+      if (button.disabled) return;
+      const text = button.textContent;
+      button.disabled = true;
+      button.textContent = 'Working…';
+      try { await action(); }
+      finally {
+        button.disabled = false;
+        button.textContent = text;
+      }
     }
 
     init();

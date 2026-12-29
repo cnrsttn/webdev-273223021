@@ -6,56 +6,87 @@
   <title>Study Groups - Login / Register</title>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
-    body { font-family: system-ui, sans-serif; background: #f4f6f9; margin: 0; padding: 40px; display: flex; justify-content: center; align-items: center; height: 100vh; }
-    .card { background: white; padding: 30px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); width: 100%; max-width: 400px; }
-    h2 { margin-top: 0; color: #333; }
-    .form-group { margin-bottom: 15px; }
-    label { display: block; margin-bottom: 5px; font-weight: 600; color: #555; }
-    input { width: 100%; padding: 10px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px; }
-    button { width: 100%; background: #0066cc; color: white; border: none; padding: 10px; border-radius: 4px; font-weight: bold; cursor: pointer; margin-top: 10px; }
-    button:hover { background: #0055aa; }
-    .toggle { text-align: center; margin-top: 15px; font-size: 14px; color: #666; cursor: pointer; }
-    .toggle span { color: #0066cc; text-decoration: underline; }
-    .error { color: #d9534f; font-size: 14px; margin-bottom: 10px; }
-    .google-btn-container { margin-top: 20px; border-top: 1px solid #eee; padding-top: 15px; display: flex; justify-content: center; }
+    :root {
+      --xs: 4px; --sm: 8px; --md: 12px; --lg: 16px; --xl: 24px; --xxl: 32px;
+      --small: .875rem; --base: 1rem; --section: 1.125rem; --title: 1.5rem;
+      --blue: #075cb6; --ink: #172942; --muted: #46596f; --red: #a32032;
+      --line: #d7e1ed; --green: #116642; --wash: #eff5fc;
+    }
+    * { box-sizing: border-box; min-width: 0; }
+    body { font: var(--base)/1.5 system-ui,sans-serif; margin: 0; padding: var(--xl) var(--lg);
+      background: #f4f6fa; color: var(--ink); overflow-wrap: anywhere; }
+    h1,h2,h3,h4,p { margin: 0; }
+    h1 { font-size: var(--title); line-height: 1.25; }
+    h2,h3 { font-size: var(--section); }
+    h2 { margin-bottom: var(--md); color: var(--blue); }
+    .card,.group-card,.header { background: white; border: 1px solid var(--line); border-radius: var(--md);
+      padding: var(--xl); box-shadow: 0 2px 6px #183a6209; }
+    label { display: block; font-size: var(--small); font-weight: 600; }
+    input,textarea,button { min-height: 44px; min-width: 44px; border-radius: var(--sm); font: inherit; }
+    input,textarea { display: block; width: 100%; color: var(--ink); background: white;
+      border: 1px solid #71849b; padding: var(--sm) var(--md); margin-top: var(--xs); }
+    input::placeholder, textarea::placeholder { color: #536479; opacity: 1; }
+    textarea { resize: vertical; }
+    button { cursor: pointer; border: 0; padding: var(--sm) var(--lg); font-size: var(--small);
+      font-weight: 650; color: white; background: var(--blue); }
+    button:hover { filter: brightness(.9); }
+    button:disabled { cursor: wait; }
+    :focus-visible { outline: 3px solid #8532a8; outline-offset: 3px; }
+    .error,.error-banner { color: var(--red); }
+    @media (max-width: 560px) {
+      body { padding: var(--md); }
+      .card,.header,.group-card { padding: var(--lg); }
+      h1 { font-size: var(--section); }
+    }
+
+    body { display: grid; place-items: center; min-height: 100svh; }
+    .card { width: min(100%, 440px); }
+    h1 { margin-bottom: var(--lg); }
+    .form-group { margin-bottom: var(--lg); }
+    button { width: 100%; }
+    .toggle { margin-top: var(--sm); background: white; color: var(--muted); font-weight: 400; }
+    .toggle span { color: var(--blue); font-weight: 600; text-decoration: underline; }
+    #error-msg { min-height: var(--xl); font-size: var(--small); }
+    .google-btn-container { margin-top: var(--lg); border-top: 1px solid var(--line); padding-top: var(--lg);
+      min-height: 64px; display: flex; justify-content: center; }
   </style>
 </head>
 <body>
-  <div class="card">
-    <div id="error-msg" class="error"></div>
+  <main class="card">
+    <div id="error-msg" class="error" role="status"></div>
     
     <!-- Login Form -->
     <form id="login-form">
-      <h2>Sign In</h2>
+      <h1>Sign In</h1>
       <div class="form-group">
         <label for="login-email">Email</label>
-        <input type="email" id="login-email" required>
+        <input type="email" id="login-email" autocomplete="username" required>
       </div>
       <div class="form-group">
         <label for="login-password">Password</label>
-        <input type="password" id="login-password" required>
+        <input type="password" id="login-password" autocomplete="current-password" required>
       </div>
       <button type="submit">Sign In</button>
-      <div class="toggle" onclick="toggleMode()">Don't have an account? <span>Register</span></div>
+      <button type="button" class="toggle" onclick="toggleMode()">Don't have an account? <span>Register</span></button>
     </form>
 
     <!-- Register Form -->
     <form id="register-form" style="display: none;">
-      <h2>Register</h2>
+      <h1>Register</h1>
       <div class="form-group">
         <label for="reg-name">Full Name</label>
-        <input type="text" id="reg-name" required>
+        <input type="text" id="reg-name" autocomplete="name" required>
       </div>
       <div class="form-group">
         <label for="reg-email">Email</label>
-        <input type="email" id="reg-email" required>
+        <input type="email" id="reg-email" autocomplete="email" required>
       </div>
       <div class="form-group">
         <label for="reg-password">Password</label>
-        <input type="password" id="reg-password" required>
+        <input type="password" id="reg-password" autocomplete="new-password" required>
       </div>
       <button type="submit">Create Account</button>
-      <div class="toggle" onclick="toggleMode()">Already have an account? <span>Sign In</span></div>
+      <button type="button" class="toggle" onclick="toggleMode()">Already have an account? <span>Sign In</span></button>
     </form>
 
     <!-- Google Sign In Button -->
@@ -75,7 +106,7 @@
            data-logo_alignment="left">
       </div>
     </div>
-  </div>
+  </main>
 
   <script>
     let isLogin = true;
@@ -84,6 +115,7 @@
       document.getElementById('login-form').style.display = isLogin ? 'block' : 'none';
       document.getElementById('register-form').style.display = isLogin ? 'none' : 'block';
       document.getElementById('error-msg').textContent = '';
+      document.getElementById(isLogin ? 'login-email' : 'reg-name').focus();
     }
 
     async function initGoogleAuth() {
@@ -111,65 +143,71 @@
       }
     }
 
-    async function handleGoogleCredential(response) {
-      const credential = response.credential;
-      const res = await fetch('/api/auth/google', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ credential })
+    const feedback = document.getElementById('error-msg');
+    let busy = false;
+
+    async function authenticate(path, payload) {
+      if (busy) return;
+      busy = true;
+      const registering = path === '/api/register';
+      feedback.textContent = registering ? 'Creating your account…' : 'Signing in…';
+      document.querySelectorAll('button').forEach(button => button.disabled = true);
+      const post = (url, body) => fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
       });
-      if (res.ok) {
-        window.location.href = '/groups';
-      } else {
-        const data = await res.json();
-        document.getElementById('error-msg').textContent = data.error || 'Google sign-in failed';
+      let created = false;
+      try {
+        let response = await post(path, payload);
+        if (registering && response.ok) {
+          created = true;
+          feedback.textContent = 'Account created. Signing in…';
+          response = await post('/api/login', {email: payload.email, password: payload.password});
+        }
+        if (response.ok) {
+          window.location.href = '/groups';
+          return;
+        }
+        if (created) {
+          toggleMode();
+          feedback.textContent = 'Account created. Please sign in.';
+        } else if (response.status >= 500) {
+          feedback.textContent = 'The service is unavailable. Try again shortly.';
+        } else if (registering) {
+          feedback.textContent = 'Could not register. Check your details or sign in if you have an account.';
+        } else {
+          feedback.textContent = path === '/api/auth/google'
+            ? 'Google sign-in failed. Try again or sign in with email.'
+            : 'Could not sign in. Check your email and password.';
+        }
+      } catch {
+        if (created) toggleMode();
+        feedback.textContent = created ? 'Account created. Reconnect and sign in.' : 'Check your connection and try again.';
+      } finally {
+        busy = false;
+        document.querySelectorAll('button').forEach(button => button.disabled = false);
       }
     }
 
+    function handleGoogleCredential(response) {
+      return authenticate('/api/auth/google', {credential: response.credential});
+    }
+
     window.addEventListener('load', initGoogleAuth);
-
-    document.getElementById('login-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const email = document.getElementById('login-email').value;
-      const password = document.getElementById('login-password').value;
-      const res = await fetch('/api/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
+    document.getElementById('login-form').addEventListener('submit', event => {
+      event.preventDefault();
+      authenticate('/api/login', {
+        email: document.getElementById('login-email').value,
+        password: document.getElementById('login-password').value
       });
-      if (res.ok) {
-        window.location.href = '/groups';
-      } else {
-        const data = await res.json();
-        document.getElementById('error-msg').textContent = data.error || 'Login failed';
-      }
     });
-
-    document.getElementById('register-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const name = document.getElementById('reg-name').value;
-      const email = document.getElementById('reg-email').value;
-      const password = document.getElementById('reg-password').value;
-      const res = await fetch('/api/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, email, password })
+    document.getElementById('register-form').addEventListener('submit', event => {
+      event.preventDefault();
+      authenticate('/api/register', {
+        name: document.getElementById('reg-name').value,
+        email: document.getElementById('reg-email').value,
+        password: document.getElementById('reg-password').value
       });
-      if (res.ok) {
-        const loginRes = await fetch('/api/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password })
-        });
-        if (loginRes.ok) {
-          window.location.href = '/groups';
-        } else {
-          toggleMode();
-        }
-      } else {
-        const data = await res.json();
-        document.getElementById('error-msg').textContent = data.error || 'Registration failed';
-      }
     });
   </script>
 </body>
