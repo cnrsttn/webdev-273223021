@@ -65,7 +65,7 @@ Study groups
 
 - Service: In src/services.js, createStudySession() checks the input, group existence and overlapping sessions.
 
-- Database: In src/db.js, createSession() saves the session into the SQLite database using an INSERT query.
+- Database: In src/db.js, createSession() saves the session into the PostgreSQL database hosted on Neon using an INSERT query.
 
 ### Frontend
 
@@ -74,6 +74,14 @@ Study groups
 - State: loadSessions() handles loading, empty, success and error states.
 
 - REST API Call: createSession() uses fetch() to send a POST request and refreshes the session list after success.
+### Screen Rendering Decisions
+
+| Screen | Rendering | Reason | What the user sees while waiting |
+| --- | --- | --- | --- |
+| Login / Register | Static HTML with client-side JavaScript | The forms are simple and authentication is handled through API requests. | Signing in or creating account message. |
+| Study Groups | Client-side rendering | Groups and membership information change when users create, join or leave groups. | Loading study groups message. |
+| Study Sessions | Client-side rendering | Sessions are loaded when the user expands a selected group. | Loading study sessions message. |
+| AI Recommendations | Client-side rendering | Suggestions are generated based on the subject entered by the user. | Finding suggestions message, followed by results or fallback suggestions. |
 
 ### Architecture Mismatch
 
