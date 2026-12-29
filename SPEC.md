@@ -93,7 +93,7 @@ The route in src/app.js checks the error message "Group not found" to return HTT
 - [AC-8] A student searches for a subject and sees matching groups.
 - [AC-9] A student requests AI recommendations and sees suggested groups.
 
-### Slice 1: sign-in and <list screen>
+### Slice 1: sign-in and Study Groups
 - [AC-10] A visitor who opens `/groups` without signing in is redirected to `/login`.
 - [AC-11] After signing in, a student sees three study groups loaded from the database.
 - [AC-12] Deleting a group from the database and reloading `/groups` removes that group from the screen.
@@ -129,6 +129,9 @@ The route in src/app.js checks the error message "Group not found" to return HTT
 | AC-18 | Authentication and authorization test in app.test.js |
 
 ## Spec vs result
-- Passed: Registration, login, redirect to /login, study groups list, group creation, group join/leave, subject search, and study sessions REST API endpoints (AC-4 through AC-8, AC-10 through AC-18).
-- Missed: None.
-- Changed: Added AC-10, AC-11 and AC-12 for Slice 1, AC-13 through AC-18 for Slice 2 Study Sessions, and AC-4 through AC-8 for Study Groups & Memberships.
+- Passed: All acceptance criteria from AC-1 to AC-18 have corresponding automated tests.
+- Passed: Registration, local login, Google authentication, group management, memberships, subject search and study sessions.
+- Passed: AI recommendations with fallback and authenticated MCP tools.
+- Verification: All 18 Exercise 3 structural checks passed.
+- Missed: No known missing acceptance criteria.
+- Changed: Added session overlap validation, creator-only permissions, persistent authentication sessions and Google account linking.

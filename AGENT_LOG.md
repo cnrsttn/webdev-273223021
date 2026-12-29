@@ -77,3 +77,23 @@ One entry per agent session, newest at the bottom. Be honest: what went wrong is
 
 Each implementation step will be tested, reviewed and committed separately.
 
+## 2026-12-28 · Exercise 3 – Study Groups and Memberships
+- Goal: Complete AC-4 through AC-8.
+- Delegated: Asked Gemini to implement group creation, membership management and subject search.
+- Checkpoints: Ran 25 tests successfully and reached 100% service line coverage.
+- Went wrong: The exercise checker identified missing acceptance tests.
+- Changed by hand: Reviewed the implementation and checked the interface in the browser.
+
+## 2026-12-29 · Exercise 3 – AI Recommendations and MCP
+- Goal: Implement AI recommendations and authenticated MCP tools.
+- Delegated: Asked Gemini to integrate the Gemini API, fallback logic and three MCP tools.
+- Checkpoints: Tested recommendations, authentication, expired tokens and unauthorized requests.
+- Went wrong: The initial MCP implementation trusted user IDs supplied by the caller.
+- Changed by hand: Reviewed the authentication design and requested token-based authentication.
+
+## 2026-12-29 · Exercise 3 – Google Authentication and Recovery
+- Goal: Implement Google authentication and complete AC-3.
+- Delegated: Asked Gemini to implement Google authentication, account linking and database migration.
+- Checkpoints: Verified Google sign-in in the browser. All 35 tests passed before recovery. The Exercise 3 checker passed all 18 checks after recovery.
+- Went wrong: SQLite rejected the original migration. The MCP server closed its database too early. A nested test caused the test runner to hang. Gemini also reverted two uncommitted files.
+- Changed by hand: Applied the MCP cleanup and nested test fixed. Recovered db.js and app.test.js from Gemini session history and verified the results.
