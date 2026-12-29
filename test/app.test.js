@@ -1569,7 +1569,7 @@ test('Study Groups Application Tests', async (t) => {
     }
   });
 
-  await t.test('ModelService and Services edge cases for 100% coverage', { skip: true }, async () => {
+  await t.test('ModelService and Services edge cases for 100% coverage', async () => {
     const modelService = require('../src/modelService');
 
     // 1. ABORT_ERR code error
